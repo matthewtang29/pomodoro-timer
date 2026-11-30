@@ -59,7 +59,7 @@
 /* ---------- dark ---------- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #151715; --side: #151715; --surface: #1e211f; --field: #1e211f; --hover: #232724; --seg-on: #2b2f2c;
+    --bg: #1e211f; --side: #1e211f; --surface: #252926; --field: #252926; --hover: #2b2f2c; --seg-on: #323733;
     --line: #2c302d; --line-2: #232624; --border: #333734; --track: #262a27;
     --text: #e8e6e1; --text-2: #cfccc6; --muted: #a19e98; --faint: #84817b;
     --accent: #9cc7a3; --accent-text: #15261a; --accent-soft: var(--accent);
@@ -79,7 +79,7 @@
   }
 }
 :root[data-theme="dark"] {
-  --bg: #151715; --side: #151715; --surface: #1e211f; --field: #1e211f; --hover: #232724; --seg-on: #2b2f2c;
+  --bg: #1e211f; --side: #1e211f; --surface: #252926; --field: #252926; --hover: #2b2f2c; --seg-on: #323733;
   --line: #2c302d; --line-2: #232624; --border: #333734; --track: #262a27;
   --text: #e8e6e1; --text-2: #cfccc6; --muted: #a19e98; --faint: #84817b;
   --accent: #9cc7a3; --accent-text: #15261a; --accent-soft: var(--accent);
@@ -434,17 +434,17 @@ summary { cursor: pointer; color: var(--muted); }
 .qa-dialog .qa-help { margin-top: 12px; }
 
 /* the small "Add a task" window (./?popup=add, opened by the global Ctrl+Space hotkey) */
-html.popup, html.popup body { background: var(--surface); overflow: hidden; }
+html.popup, html.popup body { background: var(--bg); overflow: hidden; }
 html.popup body { padding: 0; min-height: 0; }
 html.popup body > :not(#qaDialog):not(.toast) { display: none !important; }
 html.popup .qa-dialog {
   position: static; display: block; width: auto; max-width: none; margin: 0;
-  padding: 18px 22px; border: 0; border-radius: 0; box-shadow: none;
+  padding: 18px 22px; border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
 }
 
 /* the small always-on-top timer (./?popup=timer, shown by the global Ctrl+0 hotkey) */
 .mini-timer[hidden] { display: none; }
-html.popup-timer, html.popup-timer body { background: var(--surface); overflow: hidden; }
+html.popup-timer, html.popup-timer body { background: var(--bg); overflow: hidden; }
 html.popup-timer body { padding: 0; min-height: 0; }
 html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important; }
 .mini-timer {
