@@ -2,15 +2,13 @@
 # behind other windows:
 #   Ctrl+Space  a small "Add a task" window at the top centre of the screen the mouse is on
 #               (Ctrl+Space again or Esc hides it)
-#   Ctrl+0      a small timer, first at the top right of the screen the mouse is on (only
-#               Ctrl+0 hides it). It shows the session running in the app, or lets you start
-#               one. Drag it by anything but a button; it stays where you put it.
+#   Ctrl+0      a small timer at the top right of the main screen (only Ctrl+0 hides it). It
+#               shows the session running in the app, or lets you start one.
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
 # Neither has a title bar or buttons (a blank strip in the page's colour is left where the
 # title bar was), both have rounded corners, neither can be resized,
-# maximised or closed with the mouse (and the task box can't be moved), and neither shows on
-# the taskbar or in Alt+Tab.
+# maximised, moved or closed with the mouse, and neither shows on the taskbar or in Alt+Tab.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
 # so it appears instantly. (Opening a fresh Chrome window each time flashed it at Chrome's
@@ -75,7 +73,6 @@ for fn, args in {
     'GetDpiForWindow': [wintypes.HWND],
     'GetWindowRgnBox': [wintypes.HWND, ctypes.c_void_p],
     'SetWindowRgn': [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL],
-    'GetAsyncKeyState': [ctypes.c_int],
     'GetWindowTextLengthW': [wintypes.HWND],
     'GetWindowTextW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
     'GetClassNameW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
@@ -153,7 +150,10 @@ def kind_of_title(title):
 
 
 def keep_on_top(hwnd):
-    user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+    """Above every other window. Only ever the timer or the task box: checked by title right
+    here, so no other window can be put on top by mistake."""
+    if kind_of_title(title_of(hwnd)):
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
 
 
 def bring_forward(hwnd):
@@ -342,41 +342,12 @@ def fit(hwnd, kind):
     if abs(wr.right - wr.left - want_w) > 2 or abs(wr.bottom - wr.top - want_h) > 2:   # rounding is fine
         user32.SetWindowPos(hwnd, None, wr.left, wr.top, want_w, want_h, SWP_NOZORDER | SWP_NOACTIVATE)
     goal = anchors.get(hwnd)
-    if not goal:   # just dragged somewhere new: that's its place now
+    if not goal:
         anchors[hwnd] = (wr.left, wr.top)
     elif abs(wr.left - goal[0]) > 1 or abs(wr.top - goal[1]) > 1:
         user32.SetWindowPos(hwnd, None, goal[0], goal[1], 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
     cut(hwnd, ml, mt, w, h)
     return True
-
-
-VK_LBUTTON = 0x01
-dragged = set()   # timer windows you've put somewhere yourself: Ctrl+0 leaves them there
-
-
-def follow_mouse(hwnd):
-    """Move the window with the mouse until the button is let go (Chrome won't let Windows'
-    own title-bar drag start on a window without one)."""
-    if time.monotonic() < moving.get(hwnd, 0):
-        return
-    moving[hwnd] = float('inf')
-
-    def run():
-        start = wintypes.POINT()
-        user32.GetCursorPos(ctypes.byref(start))
-        wr = RECT()
-        user32.GetWindowRect(hwnd, ctypes.byref(wr))
-        pt = wintypes.POINT()
-        while user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000:
-            user32.GetCursorPos(ctypes.byref(pt))
-            user32.SetWindowPos(hwnd, None, wr.left + pt.x - start.x, wr.top + pt.y - start.y, 0, 0,
-                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
-            time.sleep(0.008)
-        dragged.add(hwnd)
-        anchors.pop(hwnd, None)   # where it was dropped is its place now (fit learns it)
-        moving[hwnd] = time.monotonic() + 0.8   # let Chrome finish rescaling on another screen
-        threading.Timer(0.9, fit, args=(hwnd, 'timer')).start()
-    threading.Thread(target=run, daemon=True).start()
 
 
 def show_fitted(hwnd, kind, show):
@@ -401,6 +372,10 @@ def show_fitted(hwnd, kind, show):
     threading.Thread(target=wait, daemon=True).start()
 
 
+def main_monitor():
+    return user32.MonitorFromPoint(wintypes.POINT(0, 0), 1)   # MONITOR_DEFAULTTOPRIMARY
+
+
 def mouse_monitor():
     pt = wintypes.POINT()
     user32.GetCursorPos(ctypes.byref(pt))
@@ -413,7 +388,7 @@ def mouse_monitor():
 #   in place (or hidden).
 # - The page asks to be hidden by adding " (hide)" to its title (after adding a task, or Esc).
 # - The timer asks for the app to be opened by adding " (open)" (Start with no app window open),
-#   and to be dragged with " (drag)" (mouse pressed on it, not on a button).
+#   (Older pages may still send " (drag)": ignored, the timer stays put.)
 WinEventProc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
                                   wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
 user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, WinEventProc,
@@ -452,8 +427,6 @@ def on_win_event(hook, event, hwnd, id_object, id_child, thread, ms):
             user32.ShowWindow(hwnd, SW_HIDE)
         elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (open)':
             open_app()
-        elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (drag)':
-            follow_mouse(hwnd)   # the mouse button is down on the timer
         return
     if event == EVENT_SYSTEM_MOVESIZESTART:
         moving[hwnd] = float('inf')
@@ -505,7 +478,7 @@ def launch_window(cfg, kind, show):
     with opening:
         if find_window(kind):
             return
-        monitor = mouse_monitor()
+        monitor = mouse_monitor() if kind == 'add' else main_monitor()
         launch.update(until=time.monotonic() + 10, monitor=monitor, kind=kind)
         subprocess.Popen([cfg['browser'], f"--profile-directory={cfg['profile']}", f"--app={popup_url(cfg, kind)}"],
                          creationflags=0x08000000)   # CREATE_NO_WINDOW
@@ -570,9 +543,8 @@ def on_hotkey(cfg, kind):
         up[kind] = False
         user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
     else:
-        # the task box on the screen the mouse is on; the timer where it was left
-        if kind == 'add' or hwnd not in dragged or not user32.MonitorFromWindow(hwnd, 0):
-            place(hwnd, mouse_monitor(), kind)
+        # the task box on the screen the mouse is on; the timer on the main screen
+        place(hwnd, mouse_monitor() if kind == 'add' else main_monitor(), kind)
         show_window(hwnd, kind)
 
 
