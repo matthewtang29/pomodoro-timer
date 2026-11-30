@@ -2,12 +2,14 @@
 # behind other windows:
 #   Ctrl+Space  a small "Add a task" window at the top centre of the screen the mouse is on
 #               (Ctrl+Space again or Esc hides it)
-#   Ctrl+0      a small timer at the top right of the screen the mouse is on (only Ctrl+0
-#               hides it). It shows the session running in the app, or lets you start one.
+#   Ctrl+0      a small timer, first at the top right of the screen the mouse is on (only
+#               Ctrl+0 hides it). It shows the session running in the app, or lets you start
+#               one. Drag it by anything but a button; it stays where you put it.
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
-# Only the page part of each window shows, with no title bar, so neither can be moved,
-# resized, maximised or closed with the mouse; neither shows on the taskbar or in Alt+Tab.
+# Only the page part of each window shows, with rounded corners and no title bar, so neither
+# can be resized, maximised or closed with the mouse (and the task box can't be moved);
+# neither shows on the taskbar or in Alt+Tab.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
 # so it appears instantly. (Opening a fresh Chrome window each time flashed it at Chrome's
@@ -34,7 +36,8 @@ from ctypes import wintypes
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 gdi32 = ctypes.WinDLL('gdi32')
-gdi32.CreateRectRgn.restype = wintypes.HANDLE
+gdi32.CreateRoundRectRgn.restype = wintypes.HANDLE
+RADIUS = 12   # rounded corners, in 100%-scale pixels
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 
 # the two windows: title (set by index.html), and the size of the page part that shows, in
@@ -72,6 +75,7 @@ for fn, args in {
     'GetDpiForWindow': [wintypes.HWND],
     'GetWindowRgnBox': [wintypes.HWND, ctypes.c_void_p],
     'SetWindowRgn': [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL],
+    'GetAsyncKeyState': [ctypes.c_int],
     'GetWindowTextLengthW': [wintypes.HWND],
     'GetWindowTextW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
     'GetClassNameW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
@@ -288,13 +292,13 @@ def fit(hwnd, kind):
     be dragged, resized or closed with the mouse. The size is for the window's own scale
     (Chrome's): it changes when the window goes to a screen with different scaling."""
     if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
-        return
+        return False
     if time.monotonic() < moving.get(hwnd, 0):
-        return
+        return False
     if user32.IsZoomed(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
     if not page_rect(hwnd):
-        return
+        return False
     ml, mt, mr, mb = margins(hwnd, 1)
     w, h = page_size(kind, window_scale(hwnd))
     wr = RECT()
@@ -303,20 +307,82 @@ def fit(hwnd, kind):
     if abs(wr.right - wr.left - want_w) > 2 or abs(wr.bottom - wr.top - want_h) > 2:   # rounding is fine
         user32.SetWindowPos(hwnd, None, wr.left, wr.top, want_w, want_h, SWP_NOZORDER | SWP_NOACTIVATE)
     pr, goal = page_rect(hwnd), anchors.get(hwnd)
-    if pr and goal and (abs(pr.left - goal[0]) > 1 or abs(pr.top - goal[1]) > 1):
+    if pr and not goal:   # just dragged somewhere new: that's its place now
+        anchors[hwnd] = (pr.left, pr.top)
+    elif pr and goal and (abs(pr.left - goal[0]) > 1 or abs(pr.top - goal[1]) > 1):
         user32.GetWindowRect(hwnd, ctypes.byref(wr))
         user32.SetWindowPos(hwnd, None, wr.left + goal[0] - pr.left, wr.top + goal[1] - pr.top, 0, 0,
                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    shape = (ml, mt, w, h, round(RADIUS * window_scale(hwnd)))
     box = RECT()
-    has = user32.GetWindowRgnBox(hwnd, ctypes.byref(box))
-    if not has or (box.left, box.top, box.right, box.bottom) != (ml, mt, ml + w, mt + h):
-        user32.SetWindowRgn(hwnd, gdi32.CreateRectRgn(ml, mt, ml + w, mt + h), True)   # the window owns it now
+    if regions.get(hwnd) != shape or not user32.GetWindowRgnBox(hwnd, ctypes.byref(box)):
+        r = shape[4] * 2
+        user32.SetWindowRgn(hwnd, gdi32.CreateRoundRectRgn(ml, mt, ml + w + 1, mt + h + 1, r, r), True)   # the window owns it now
+        regions[hwnd] = shape
+    return True
 
 
-def fit_soon(hwnd, kind):
-    """Chrome draws the page a moment after the window shows."""
-    for delay in (0.15, 0.5):
-        threading.Timer(delay, fit, args=(hwnd, kind)).start()
+regions = {}   # window -> the page area and corner radius its region was made for
+
+
+VK_LBUTTON = 0x01
+dragged = set()   # timer windows you've put somewhere yourself: Ctrl+0 leaves them there
+
+
+def follow_mouse(hwnd):
+    """Move the window with the mouse until the button is let go (Chrome won't let Windows'
+    own title-bar drag start on a window without one)."""
+    if time.monotonic() < moving.get(hwnd, 0):
+        return
+    moving[hwnd] = float('inf')
+
+    def run():
+        start = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(start))
+        wr = RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(wr))
+        pt = wintypes.POINT()
+        while user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000:
+            user32.GetCursorPos(ctypes.byref(pt))
+            user32.SetWindowPos(hwnd, None, wr.left + pt.x - start.x, wr.top + pt.y - start.y, 0, 0,
+                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+            time.sleep(0.008)
+        dragged.add(hwnd)
+        anchors.pop(hwnd, None)   # where it was dropped is its place now (fit learns it)
+        moving[hwnd] = time.monotonic() + 0.8   # let Chrome finish rescaling on another screen
+        threading.Timer(0.9, fit, args=(hwnd, 'timer')).start()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def pre_cut(hwnd, kind):
+    """Before showing: cut the window down to where its page will be, so its title bar (with
+    the red close button) never flashes up. Chrome only reports where the page is once it has
+    drawn it, so this guesses from Chrome's usual frame, erring on cutting a little more off
+    the top; fit() then trims it exactly. (Showing it see-through until then doesn't work:
+    Chrome doesn't draw a see-through window.)"""
+    scale = max(window_scale(hwnd), monitor_scale(user32.MonitorFromWindow(hwnd, 2)))
+    exact = page_rect(hwnd) is not None
+    ml, mt, _, _ = margins(hwnd, scale)
+    if not exact:
+        mt += round(3 * scale)
+    w, h = page_size(kind, window_scale(hwnd))
+    r = round(RADIUS * scale) * 2
+    user32.SetWindowRgn(hwnd, gdi32.CreateRoundRectRgn(ml, mt, ml + w + 1, mt + h + 1, r, r), True)
+    regions.pop(hwnd, None)   # fit() makes the exact one
+
+
+def show_fitted(hwnd, kind, show):
+    """Show the window already cut to its page, then trim it exactly once Chrome has drawn."""
+    pre_cut(hwnd, kind)
+    show()
+
+    def wait():
+        for _ in range(40):   # up to 1 s
+            if fit(hwnd, kind):
+                break
+            time.sleep(0.025)
+        threading.Timer(0.4, fit, args=(hwnd, kind)).start()   # once more, after it settles
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def mouse_monitor():
@@ -330,7 +396,8 @@ def mouse_monitor():
 #   so each new Chrome window is made see-through the moment it appears, until it's ours and
 #   in place (or hidden).
 # - The page asks to be hidden by adding " (hide)" to its title (after adding a task, or Esc).
-# - The timer asks for the app to be opened by adding " (open)" (Start with no app window open).
+# - The timer asks for the app to be opened by adding " (open)" (Start with no app window open),
+#   and to be dragged with " (drag)" (mouse pressed on it, not on a button).
 WinEventProc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
                                   wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
 user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, WinEventProc,
@@ -369,12 +436,17 @@ def on_win_event(hook, event, hwnd, id_object, id_child, thread, ms):
             user32.ShowWindow(hwnd, SW_HIDE)
         elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (open)':
             open_app()
+        elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (drag)':
+            follow_mouse(hwnd)   # the mouse button is down on the timer
         return
     if event == EVENT_SYSTEM_MOVESIZESTART:
         moving[hwnd] = float('inf')
         return
     if event == EVENT_SYSTEM_MOVESIZEEND:   # let Chrome finish rescaling for the new screen first
         moving[hwnd] = time.monotonic() + 0.8
+        anchors.pop(hwnd, None)   # where it was dropped is its place now (fit learns it)
+        if kind_of_title(title_of(hwnd)) == 'add':   # the task box isn't meant to move: put it back
+            place(hwnd, user32.MonitorFromWindow(hwnd, 2), 'add')
         return
     if event == EVENT_OBJECT_LOCATIONCHANGE:   # moved or resized: keep its size
         kind = kind_of_title(title_of(hwnd))
@@ -405,12 +477,11 @@ opening = threading.Lock()   # one window opening at a time (they share the laun
 
 def show_window(hwnd, kind):
     up[kind] = True
-    fit_soon(hwnd, kind)
     keep_on_top(hwnd)
     if kind == 'timer':
-        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)   # without taking the keyboard from you
+        show_fitted(hwnd, kind, lambda: user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE))   # keyboard stays where it is
     else:
-        bring_forward(hwnd)   # ready to type in
+        show_fitted(hwnd, kind, lambda: bring_forward(hwnd))   # ready to type in
 
 
 def launch_window(cfg, kind, show):
@@ -483,7 +554,9 @@ def on_hotkey(cfg, kind):
         up[kind] = False
         user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
     else:
-        place(hwnd, mouse_monitor(), kind)   # on the screen the mouse is on
+        # the task box on the screen the mouse is on; the timer where it was left
+        if kind == 'add' or hwnd not in dragged or not user32.MonitorFromWindow(hwnd, 0):
+            place(hwnd, mouse_monitor(), kind)
         show_window(hwnd, kind)
 
 

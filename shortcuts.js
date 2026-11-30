@@ -145,7 +145,17 @@ function popupShown() {
   $('qaDialogInput').focus();
 }
 
+// The small hotkey windows don't zoom (Ctrl + plus/minus, Ctrl + scroll wheel or a touchpad
+// pinch): they're sized to fit their contents exactly.
+function blockZoom() {
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && ['Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract'].includes(e.code)) e.preventDefault();
+  });
+  document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+}
+
 function startPopup() {
+  blockZoom();
   resetPopup();
   fillProjectChoices();
   $('qaDialog').show();   // not modal: it fills the window

@@ -143,7 +143,7 @@ const MiniTimer = (() => {
     if (document.title !== TITLE) document.title = TITLE;
     setTimeout(() => {
       document.title = `${TITLE} (${what})`;
-      if (what === 'open') setTimeout(() => { document.title = TITLE; }, 500);
+      if (what === 'open' || what === 'drag') setTimeout(() => { document.title = TITLE; }, 500);
     }, 0);
   }
 
@@ -202,6 +202,21 @@ const MiniTimer = (() => {
   function init() {
     try { if (PRESETS[localStorage.getItem(MODE_KEY)] || localStorage.getItem(MODE_KEY) === 'custom') mode = localStorage.getItem(MODE_KEY); } catch (e) {}
     $('miniTimer').hidden = false;
+    blockZoom();
+    // drag it by anything but Start / Pause / Exit: the hotkey helper moves the window (it has no
+    // title bar). A mode pressed and moved is a drag, not a pick.
+    let downAt = null;
+    $('miniTimer').addEventListener('mousedown', e => {
+      if (e.button !== 0 || e.target.closest('.mt-actions')) return;
+      e.preventDefault();
+      downAt = [e.screenX, e.screenY];
+      signal('drag');
+    });
+    $('miniTimer').addEventListener('click', e => {
+      const moved = downAt && Math.hypot(e.screenX - downAt[0], e.screenY - downAt[1]) > 4;
+      downAt = null;
+      if (moved) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
     document.querySelectorAll('#mtModes [data-mode]').forEach(btn => btn.addEventListener('click', () => {
       mode = btn.dataset.mode;
       safeSetItem(MODE_KEY, mode);
