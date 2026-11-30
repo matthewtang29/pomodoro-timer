@@ -448,14 +448,14 @@ html.popup-timer, html.popup-timer body { background: var(--bg); overflow: hidde
 html.popup-timer body { padding: 0; min-height: 0; }
 html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important; }
 .mini-timer {
-  display: flex; align-items: center; gap: 14px; height: 100vh; padding: 10px 12px 10px 16px;
+  display: flex; align-items: center; gap: 10px; height: 100vh; padding: 8px 10px 8px 12px;
   user-select: none;
 }
 .mt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .mt-modes { display: flex; flex-direction: column; gap: 2px; }
 .mt-modes[hidden], .mt-clock[hidden], .mt-note[hidden] { display: none; }
 .mt-modes button {
-  display: flex; align-items: baseline; gap: 8px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px;
+  display: flex; align-items: baseline; gap: 6px; height: 26px; padding: 0 7px; border: 0; border-radius: 7px;
   background: none; font-size: 14px; font-weight: 500; color: var(--muted); text-align: left;
 }
 .mt-modes button small { font-size: 12px; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
@@ -464,13 +464,13 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 .mt-phase { font-size: 12px; font-weight: 500; color: var(--muted); }
 .mini-timer[data-phase="focus"] .mt-phase { color: var(--accent-soft); }
 .mini-timer[data-phase="rest"] .mt-phase { color: var(--peach-ink); }
-.mt-time { font-size: 62px; line-height: 1; color: var(--text); }
+.mt-time { font-size: 50px; line-height: 1; color: var(--text); }
 .mini-timer[data-phase="paused"] .mt-time { opacity: .55; }
 .mt-time svg { height: .8em; }
 .mt-bar { height: 4px; margin: 6px 0 0; }
 .mt-note { margin: 0; font-size: 12px; color: var(--muted); }
-.mt-actions { display: flex; flex-direction: column; gap: 5px; flex: none; }
-.mt-actions button { height: 28px; min-width: 76px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
+.mt-actions { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.mt-actions button { height: 27px; min-width: 70px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
 
 /* ======================================================= calendar */
 .cal-nav { display: flex; gap: 4px; }

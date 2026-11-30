@@ -70,6 +70,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const offerReload = () => {
     if (offered) return;
     offered = true;
+    // the small Ctrl+Space / Ctrl+0 windows: no message, they load it the next time they're shown
+    if (IS_POPUP || IS_TIMER_POPUP) { updateReady = true; return; }
     toast('A new version of the app is ready', 'Reload', () => location.reload());
   };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker) offerReload(); });

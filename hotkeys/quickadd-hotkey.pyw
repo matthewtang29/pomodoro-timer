@@ -1,13 +1,13 @@
 # Global hotkeys for Pomegranate (Windows), working even when the app is minimised, closed or
 # behind other windows:
-#   Ctrl+Space  a small "Add a task" window at the top centre of the screen
-#   Ctrl+0      a small timer, top right. It shows the session running in the app, or lets
-#               you start one. Drag it by its title bar; it stays where you put it.
-# Both stay on top of every window until you press their hotkey again or Esc: while one is
-# meant to be up it can't be minimised or hidden behind other windows (it's put back within
-# a second).
-# Neither window can be resized or maximised (it snaps back to its own size), and neither
-# shows on the taskbar or in Alt+Tab.
+#   Ctrl+Space  a small "Add a task" window at the top centre of the screen the mouse is on
+#               (Ctrl+Space again or Esc hides it)
+#   Ctrl+0      a small timer at the top right of the screen the mouse is on (only Ctrl+0
+#               hides it). It shows the session running in the app, or lets you start one.
+# Both stay on top of every window until then: while one is meant to be up it can't be
+# minimised or hidden behind other windows (it's put back within a second).
+# Only the page part of each window shows, with no title bar, so neither can be moved,
+# resized, maximised or closed with the mouse; neither shows on the taskbar or in Alt+Tab.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
 # so it appears instantly. (Opening a fresh Chrome window each time flashed it at Chrome's
@@ -33,12 +33,15 @@ import time
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
+gdi32 = ctypes.WinDLL('gdi32')
+gdi32.CreateRectRgn.restype = wintypes.HANDLE
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 
-# the two windows: title (set by index.html), size in 100%-scale pixels (title bar included)
+# the two windows: title (set by index.html), and the size of the page part that shows, in
+# 100%-scale pixels
 WINDOWS = {
-    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (600, 220), 'corner': 'top'},
-    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (340, 170), 'corner': 'topright'},
+    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (584, 172), 'corner': 'top'},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (280, 112), 'corner': 'topright'},
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
@@ -67,6 +70,8 @@ for fn, args in {
     'IsIconic': [wintypes.HWND],
     'IsZoomed': [wintypes.HWND],
     'GetDpiForWindow': [wintypes.HWND],
+    'GetWindowRgnBox': [wintypes.HWND, ctypes.c_void_p],
+    'SetWindowRgn': [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL],
     'GetWindowTextLengthW': [wintypes.HWND],
     'GetWindowTextW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
     'GetClassNameW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
@@ -179,27 +184,69 @@ def monitor_scale(monitor):
     return dpi_x.value / 96
 
 
-def window_size(monitor, kind):
-    """The window's fixed size in real pixels on that screen."""
-    scale = monitor_scale(monitor)
+def page_rect(hwnd):
+    """Where Chrome draws the page (below its title bar), in screen pixels, or None while the
+    window is hidden or still loading."""
+    found = []
+
+    def check(child, _):
+        if class_of(child) == 'Chrome_RenderWidgetHostHWND' and user32.IsWindowVisible(child):
+            r = RECT()
+            user32.GetWindowRect(child, ctypes.byref(r))
+            found.append(r)
+            return False
+        return True
+
+    user32.EnumChildWindows(hwnd, EnumProc(check), 0)
+    return found[0] if found else None
+
+
+def margins(hwnd, scale):
+    """Space between the window's edges and its page: left, top (the title bar), right, bottom."""
+    pr = page_rect(hwnd)
+    if not pr:   # not drawn yet: Chrome's usual frame
+        return round(8 * scale), round(31 * scale), round(8 * scale), round(8 * scale)
+    wr = RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(wr))
+    # the right and bottom edges are as wide as the left one; measuring them would read the
+    # page's old size for a moment after a resize and set off another one
+    side = pr.left - wr.left
+    return side, pr.top - wr.top, side, side
+
+
+def page_size(kind, scale):
     width, height = WINDOWS[kind]['size']
     return round(width * scale), round(height * scale)
 
 
+def window_scale(hwnd):
+    try:
+        return (user32.GetDpiForWindow(hwnd) or 96) / 96
+    except Exception:
+        return monitor_scale(user32.MonitorFromWindow(hwnd, 2))
+
+
 def place(hwnd, monitor, kind):
-    """Top centre (or top right) of the screen the mouse is on."""
+    """The page part at the top centre (or top right) of that screen."""
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
     work = info.rcWork
     scale = monitor_scale(monitor)
-    w, h = window_size(monitor, kind)
+    w, h = page_size(kind, scale)
     if WINDOWS[kind]['corner'] == 'topright':
         x = work.right - w - round(GAP * scale)
     else:
         x = work.left + (work.right - work.left - w) // 2
     y = work.top + round(GAP * scale)
-    user32.SetWindowPos(hwnd, None, x, y, w, h, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
+    anchors[hwnd] = (x, y)
+    ml, mt, mr, mb = margins(hwnd, window_scale(hwnd))
+    user32.SetWindowPos(hwnd, None, x - ml, y - mt, w + ml + mr, h + mt + mb, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
+    # Going to a screen with different scaling changes the size of Chrome's frame around the
+    # page, which shifts the page; fit() puts it back where it belongs (anchors).
+
+
+anchors = {}   # window -> where its page's top-left corner belongs, in screen pixels
 
 
 # ------------------------------------------------------------------ fixed size
@@ -208,7 +255,7 @@ WS_THICKFRAME, WS_MAXIMIZEBOX, SWP_NOZORDER, SWP_FRAMECHANGED, SW_RESTORE = 0x00
 
 
 def lock_size(hwnd):
-    """No resize border or maximise button (Chrome may still offer them, so hold_size backs this up)."""
+    """No resize border or maximise button (Chrome may still offer them, so fit backs this up)."""
     style = user32.GetWindowLongW(hwnd, GWL_STYLE)
     if style & (WS_THICKFRAME | WS_MAXIMIZEBOX):
         user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~(WS_THICKFRAME | WS_MAXIMIZEBOX))
@@ -217,6 +264,7 @@ def lock_size(hwnd):
 
 
 WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = 0x00000080, 0x00040000
+moving = {}   # window -> until when it's being moved (Win+Shift+arrow) or just was: leave its size alone
 
 
 def hide_from_taskbar(hwnd):
@@ -234,30 +282,41 @@ def hide_from_taskbar(hwnd):
         user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
 
 
-moving = {}   # window -> until when it's being dragged (or just was): leave its size alone
 
-
-def hold_size(hwnd, kind):
-    """Undo a resize or maximise: back to the window's own size, where it is now.
-    The size is for the window's own scale (Chrome's), not the screen under it: while a window
-    is dragged between screens with different scales (150% and 100%), Windows and Chrome
-    rescale it, and correcting that mid-drag made the two fight and the window jump about."""
+def fit(hwnd, kind):
+    """Keep the page part its own size, and show only that (no title bar), so the window can't
+    be dragged, resized or closed with the mouse. The size is for the window's own scale
+    (Chrome's): it changes when the window goes to a screen with different scaling."""
     if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
         return
     if time.monotonic() < moving.get(hwnd, 0):
         return
     if user32.IsZoomed(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
-    r = RECT()
-    user32.GetWindowRect(hwnd, ctypes.byref(r))
-    try:
-        scale = user32.GetDpiForWindow(hwnd) / 96 or 1
-    except Exception:
-        scale = monitor_scale(user32.MonitorFromWindow(hwnd, 2))
-    width, height = WINDOWS[kind]['size']
-    w, h = round(width * scale), round(height * scale)
-    if abs(r.right - r.left - w) > 2 or abs(r.bottom - r.top - h) > 2:   # rounding is fine
-        user32.SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE)
+    if not page_rect(hwnd):
+        return
+    ml, mt, mr, mb = margins(hwnd, 1)
+    w, h = page_size(kind, window_scale(hwnd))
+    wr = RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(wr))
+    want_w, want_h = w + ml + mr, h + mt + mb
+    if abs(wr.right - wr.left - want_w) > 2 or abs(wr.bottom - wr.top - want_h) > 2:   # rounding is fine
+        user32.SetWindowPos(hwnd, None, wr.left, wr.top, want_w, want_h, SWP_NOZORDER | SWP_NOACTIVATE)
+    pr, goal = page_rect(hwnd), anchors.get(hwnd)
+    if pr and goal and (abs(pr.left - goal[0]) > 1 or abs(pr.top - goal[1]) > 1):
+        user32.GetWindowRect(hwnd, ctypes.byref(wr))
+        user32.SetWindowPos(hwnd, None, wr.left + goal[0] - pr.left, wr.top + goal[1] - pr.top, 0, 0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    box = RECT()
+    has = user32.GetWindowRgnBox(hwnd, ctypes.byref(box))
+    if not has or (box.left, box.top, box.right, box.bottom) != (ml, mt, ml + w, mt + h):
+        user32.SetWindowRgn(hwnd, gdi32.CreateRectRgn(ml, mt, ml + w, mt + h), True)   # the window owns it now
+
+
+def fit_soon(hwnd, kind):
+    """Chrome draws the page a moment after the window shows."""
+    for delay in (0.15, 0.5):
+        threading.Timer(delay, fit, args=(hwnd, kind)).start()
 
 
 def mouse_monitor():
@@ -320,7 +379,7 @@ def on_win_event(hook, event, hwnd, id_object, id_child, thread, ms):
     if event == EVENT_OBJECT_LOCATIONCHANGE:   # moved or resized: keep its size
         kind = kind_of_title(title_of(hwnd))
         if kind and time.monotonic() > launch['until']:
-            hold_size(hwnd, kind)
+            fit(hwnd, kind)
         return
     if time.monotonic() > launch['until'] or user32.GetParent(hwnd):
         return
@@ -346,6 +405,7 @@ opening = threading.Lock()   # one window opening at a time (they share the laun
 
 def show_window(hwnd, kind):
     up[kind] = True
+    fit_soon(hwnd, kind)
     keep_on_top(hwnd)
     if kind == 'timer':
         user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)   # without taking the keyboard from you
@@ -423,8 +483,7 @@ def on_hotkey(cfg, kind):
         up[kind] = False
         user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
     else:
-        if kind == 'add' or not user32.MonitorFromWindow(hwnd, 0):   # add: where the mouse is;
-            place(hwnd, mouse_monitor(), kind)                          # timer: only if off-screen
+        place(hwnd, mouse_monitor(), kind)   # on the screen the mouse is on
         show_window(hwnd, kind)
 
 
@@ -438,7 +497,7 @@ def check_windows():
             continue
         lock_size(hwnd)
         hide_from_taskbar(hwnd)
-        hold_size(hwnd, kind)
+        fit(hwnd, kind)
         if up[kind]:
             if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
                 user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)

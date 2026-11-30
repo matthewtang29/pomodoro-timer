@@ -84,6 +84,7 @@ const IS_POPUP = document.documentElement.classList.contains('popup');
 const POPUP_KEEP = IS_POPUP && new URLSearchParams(location.search).get('keep') === '1';
 const POPUP_TITLE = 'Add a task · Pomegranate';
 const POPUP_LOADED = Date.now();
+let updateReady = false;   // a new version was downloaded (main.js): the small windows load it when next shown
 const WINDOW_LOCK = 'pomegranate-window';   // held by the open app window (main.js)
 
 async function appWindowOpen() {
@@ -137,7 +138,7 @@ function closePopup() {
 
 // shown again by the hotkey
 function popupShown() {
-  if (POPUP_KEEP && Date.now() - POPUP_LOADED > 6 * 3600e3) { location.reload(); return; }   // pick up app updates
+  if (POPUP_KEEP && (updateReady || Date.now() - POPUP_LOADED > 6 * 3600e3)) { location.reload(); return; }   // pick up app updates
   document.title = POPUP_TITLE;
   tasks = loadTasks();   // projects added since, here or in the app
   fillProjectChoices();

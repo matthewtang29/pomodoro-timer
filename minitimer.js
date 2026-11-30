@@ -193,7 +193,7 @@ const MiniTimer = (() => {
 
   // shown again by the hotkey
   function shown() {
-    if (KEEP && Date.now() - LOADED > 6 * 3600e3 && !busy) { location.reload(); return; }   // pick up app updates
+    if (KEEP && (updateReady || Date.now() - LOADED > 6 * 3600e3) && !busy) { location.reload(); return; }   // pick up app updates
     document.title = TITLE;
     if (!document.hidden) { appWasOpen = false; appMissing = 0; }   // an app closed while this was hidden doesn't count
     render();
@@ -211,8 +211,8 @@ const MiniTimer = (() => {
     $('mtPause').addEventListener('click', pause);
     $('mtExit').addEventListener('click', exit);
     document.addEventListener('keydown', e => {
-      // Esc, or Ctrl+0 if it reaches this window (normally the hotkey takes it first and hides it)
-      if (e.key === 'Escape' || (e.ctrlKey && (e.code === 'Digit0' || e.code === 'Numpad0'))) { e.preventDefault(); signal('hide'); }
+      // only Ctrl+0 closes it (normally the hotkey takes the key first and hides the window)
+      if (e.ctrlKey && (e.code === 'Digit0' || e.code === 'Numpad0')) { e.preventDefault(); signal('hide'); }
       else if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); pause(); }
       else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && !$('mtStart').disabled) start();
     });
