@@ -67,7 +67,7 @@ function renderDashboard() {
   // ---------------- focus, past 7 days
   const focusRows = days.map(k => {
     const m = Math.round(peekDay(k).focus / 60);
-    return { label: dashDayLabel(k), today: k === today, value: m, tip: m ? fmtDuration(m) : 'no focus' };
+    return { label: dashDayLabel(k), today: k === today, value: m, cls: m && m >= focusGoalMin ? 'good' : '', tip: m ? fmtDuration(m) : 'no focus' };   // goal met: green
   });
   const focusMax = Math.max(focusGoalMin, ...focusRows.map(r => r.value));
   dashBars($('dbFocusChart'), focusRows, { max: focusMax, ref: focusGoalMin, refLabel: 'goal' });

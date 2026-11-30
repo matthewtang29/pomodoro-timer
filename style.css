@@ -824,6 +824,9 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .db-track { height: var(--db-plot); width: 100%; display: flex; align-items: flex-end; justify-content: center; }
 .db-bar { display: block; width: min(24px, 64%); border-radius: 4px 4px 0 0; background: var(--bar); transition: background-color .15s; }
 .db-col.today .db-bar, .db-col:hover .db-bar, .db-col:focus-visible .db-bar { background: var(--faint); }
+/* green when the day met its goal (focus goal, or 7h+ of sleep) */
+.db-bar.good { background: color-mix(in srgb, var(--accent) 55%, var(--bg)); }
+.db-col.today .db-bar.good, .db-col:hover .db-bar.good, .db-col:focus-visible .db-bar.good { background: var(--accent); }
 .db-bar.none { height: 2px; background: var(--line); border-radius: 1px; }
 .db-day { height: 16px; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .db-col.today .db-day { color: var(--text); font-weight: 500; }
@@ -845,7 +848,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .db-hcell { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1.5px solid var(--line); background: none; }
 .db-hcell:hover:not(:disabled) { border-color: var(--faint); background: none; }
 .db-hcell.today { border-color: var(--faint); }
-.db-hcell.yes, .db-hcell.yes:hover:not(:disabled) { background: var(--muted); border-color: var(--muted); }
+.db-hcell.yes, .db-hcell.yes:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 .db-hcell.no, .db-hcell.no:hover:not(:disabled) { background: var(--hover); border-color: var(--border); }
 .db-hcount { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 
