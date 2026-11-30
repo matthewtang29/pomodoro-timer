@@ -17,9 +17,16 @@ function startClassicSession() {
 }
 
 // ---------------------------------------------------------------- quick-add box
-// On the Tasks tab with a project selected, new tasks go into that project
+// The project is a #tag typed in the task, else the Project box. The box starts on the project
+// selected on the Tasks tab, if you're there.
 function qaDialogProject(p) {
-  return p.project || (!$('tasksView').hidden && projFilter) || '';
+  return p.project || $('qaDialogProj').value.trim().replace(/^#+\s*/, '');
+}
+
+function fillProjectChoices() {
+  const dl = $('qaDialogProjList');
+  dl.textContent = '';
+  projects().forEach(p => dl.append(new Option(p)));
 }
 
 function quickAddPreview() {
@@ -43,12 +50,15 @@ function openQuickAdd() {
   const dlg = $('qaDialog');
   if (dlg.open) return;
   $('qaDialogInput').value = '';
+  $('qaDialogProj').value = (!$('tasksView').hidden && projFilter) || '';
+  fillProjectChoices();
   quickAddPreview();
   dlg.showModal();
   $('qaDialogInput').focus();
 }
 
 $('qaDialogInput').addEventListener('input', quickAddPreview);
+$('qaDialogProj').addEventListener('input', quickAddPreview);
 $('qaDialogForm').addEventListener('submit', e => {
   e.preventDefault();
   const p = parseQuickAdd($('qaDialogInput').value);
@@ -59,14 +69,19 @@ $('qaDialogForm').addEventListener('submit', e => {
   $('qaDialog').close();
   toast(`Added “${t.title}” · ${fmtDue(t.due)}`, 'View', () => showTab('tasks'));
 });
-$('qaDialogCancel').addEventListener('click', () => IS_POPUP ? window.close() : $('qaDialog').close());
+$('qaDialogCancel').addEventListener('click', () => IS_POPUP ? closePopup() : $('qaDialog').close());
 
 // ---------------------------------------------------------------- the Ctrl+Space window
 // ./?popup=add is a small window of its own (opened by hotkeys/quickadd-hotkey.pyw, which
 // holds Ctrl+Space for all of Windows). It shows only the quick-add box. With the app open,
 // it hands the task to that window, which adds and syncs it as usual; with no window open,
 // it saves to storage (addTaskToStorage) and the app uploads it next time it opens.
+// With &keep=1 the hotkey keeps this window open but hidden between uses, so it can show it
+// instantly. Here "closing" just adds " (hide)" to the title, which tells the hotkey to hide it.
 const IS_POPUP = document.documentElement.classList.contains('popup');
+const POPUP_KEEP = IS_POPUP && new URLSearchParams(location.search).get('keep') === '1';
+const POPUP_TITLE = 'Add a task · Pomegranate';
+const POPUP_LOADED = Date.now();
 const WINDOW_LOCK = 'pomegranate-window';   // held by the open app window (main.js)
 
 async function appWindowOpen() {
@@ -96,16 +111,37 @@ async function popupAdd(fields) {
   else { addTaskToStorage(fields); ok = true; }
   popupBusy = false;
   if (!ok) { toast("Pomegranate didn't answer. Try again, or add it in the app."); return; }
-  window.close();
+  closePopup();
+}
+
+function resetPopup() {
+  $('qaDialogInput').value = '';
+  $('qaDialogProj').value = '';
+  quickAddPreview();
+}
+
+function closePopup() {
+  if (!POPUP_KEEP) { window.close(); return; }
+  resetPopup();
+  document.title = POPUP_TITLE + ' (hide)';
+}
+
+// shown again by the hotkey
+function popupShown() {
+  if (POPUP_KEEP && Date.now() - POPUP_LOADED > 6 * 3600e3) { location.reload(); return; }   // pick up app updates
+  document.title = POPUP_TITLE;
+  tasks = loadTasks();   // projects added since, here or in the app
+  fillProjectChoices();
+  $('qaDialogInput').focus();
 }
 
 function startPopup() {
-  $('qaDialogInput').value = '';
-  quickAddPreview();
+  resetPopup();
+  fillProjectChoices();
   $('qaDialog').show();   // not modal: it fills the window
   $('qaDialogInput').focus();
-  window.addEventListener('focus', () => $('qaDialogInput').focus());
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') window.close(); });
+  window.addEventListener('focus', popupShown);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePopup(); });
 }
 // click on the dimmed background closes it
 $('qaDialog').addEventListener('click', e => { if (e.target === $('qaDialog')) $('qaDialog').close(); });

@@ -424,6 +424,10 @@ summary { cursor: pointer; color: var(--muted); }
 .qa-dialog h3 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .qa-dialog .qa-row input { height: 32px; }
 .qa-dialog .qa-preview { margin-top: 10px; }
+.qa-dialog .qa-row input.qa-proj {
+  flex: 0 0 132px; height: 32px; padding: 0 10px; font-size: 14px;
+  background: var(--field); border: 1px solid var(--line); border-radius: 8px;
+}
 .qa-dialog .qa-help { margin-top: 12px; }
 
 /* the small "Add a task" window (./?popup=add, opened by the global Ctrl+Space hotkey) */
