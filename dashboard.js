@@ -128,6 +128,9 @@ function renderDashboard() {
   // ---------------- plan your day
   renderPlan(open);
 
+  // ---------------- points (points.js)
+  if (typeof renderPointsCard === 'function') renderPointsCard();
+
   // ---------------- day ratings, past 7 days
   const mood = $('dbMood');
   mood.textContent = '';

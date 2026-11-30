@@ -810,6 +810,16 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .db-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .db-card { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .db-span { grid-column: 1 / -1; }
+#dbPoints { display: flex; gap: 24px; align-items: flex-start; }
+.pt-today { display: flex; flex-direction: column; flex: none; min-width: 72px; }
+.pt-today b { font-size: 26px; font-weight: 500; letter-spacing: -.03em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pt-today span { font-size: 12px; color: var(--muted); }
+.pt-list { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 20px; }
+.pt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; font-size: 13px; }
+.pt-label { font-weight: 500; }
+.pt-detail { grid-row: 2; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-pts { grid-row: 1 / 3; grid-column: 2; align-self: center; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pt-row.off .pt-pts, .pt-row.off .pt-label { color: var(--faint); }
 .db-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .db-head h3 { font-size: 14px; font-weight: 600; }
 .db-head > span { font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -1051,6 +1061,8 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .db-stat:nth-child(odd) { border-left: 0; padding-left: 2px; }
   .db-stat:nth-child(n+3) { border-top: 1px solid var(--line); }
   .db-grid { grid-template-columns: minmax(0, 1fr); }
+  #dbPoints { flex-direction: column; gap: 12px; }
+  .pt-list { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .db-card { padding: 14px; }
   .db-due { min-height: auto; }
   .db-tfit { flex: none; min-height: 0; }

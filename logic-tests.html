@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Pomegranate logic tests</title>
 <!-- Tests for the pure logic in tasks.js (quick-add parser, repeats), score.js (session and daily
-     scores), sync.js (merged study days) and journal.js (rating averages), plus a check that the
+     scores), points.js (daily points and the saved balance), sync.js (merged study days) and journal.js (rating averages), plus a check that the
      built-in timer (localtimer.js) and the cloud alert scheduler (cloud/functions/index.js) follow
      the same phase rules. Runs the real app (index.html and its scripts) in a frame with its own
      in-memory localStorage and service worker stand-ins, so nothing real is read or changed. The
@@ -311,6 +311,92 @@
     setup({ '2026-06-17': D(7200) }, []);
     eq('today is scored', day('2026-06-17').score, 100);
     eq('scoreBucket: 0-19 -> 1, 20 -> 2, 99 -> 5, 100 -> 5', g('[0, 19, 20, 99, 100].map(scoreBucket)'), [1, 1, 2, 5, 5]);
+
+    // ------------------------------------------------------------ points.js
+    const resetAll = () => g(`store.days = {}; tasks.items = []; dayPlan.blocks = {}; habits.items = {}; sleepLog.entries = {};
+      journal.entries = {}; pointsLog.days = {}; focusGoalMin = 120;`);
+    const set = js => g(js);
+    const P = k => g(`dayPoints('${k}')`);
+    const pp = (k, key) => P(k).parts.find(p => p.key === key).pts;
+    const bal = () => g('pointsBalance()');
+    const H = (id, checks, created) => ({ id, name: id, created: created || 1, order: 1, checks });
+
+    group('dayPoints: each part');
+    resetAll();
+    eq('an empty day -> 0, with all six parts listed', [P(K).total, P(K).parts.map(p => p.key)], [0, ['focus', 'tasks', 'plan', 'habits', 'sleep', 'journal']]);
+    set(`store.days = ${JSON.stringify({ [K]: D(3600) })}`);
+    eq('focus: 1 h -> 60', pp(K, 'focus'), 60);
+    set(`store.days = ${JSON.stringify({ [K]: D(7200) })}`);
+    eq('focus: 2 h goal met -> 120 + 50', pp(K, 'focus'), 170);
+    set(`store.days = ${JSON.stringify({ [K]: D(36000) })}`);
+    eq('focus: capped at 2x the goal (240 min) + 50', pp(K, 'focus'), 290);
+    resetAll();
+    set(`tasks.items = ${JSON.stringify([T('a', 1, K, noonOf(5, 10)), T('b', 5, K, noonOf(5, 10))])}`);
+    eq('tasks: easy 10 + hard 50 + every due task done 30', pp(K, 'tasks'), 90);
+    set(`tasks.items = ${JSON.stringify([T('a', 1, K, noonOf(5, 10)), T('b', 5, K, noonOf(5, 10)), T('c', 3, K)])}`);
+    eq('tasks: one due task still open -> no bonus', pp(K, 'tasks'), 60);
+    set(`tasks.items = ${JSON.stringify([T('a', 3, K, noonOf(5, 11))])}`);
+    eq('tasks: finished the next day -> 0 on the due day', pp(K, 'tasks'), 0);
+    eq('  ...and 30 on the day it was done (no bonus: nothing was due then)', pp('2026-06-11', 'tasks'), 30);
+    set(`tasks.items = ${JSON.stringify(Array.from({ length: 10 }, (_, i) => T('h' + i, 5, '2026-06-20', noonOf(5, 10))))}`);
+    eq('tasks: capped at 300 a day', pp(K, 'tasks'), 300);
+    resetAll();
+    const blk = (id, done) => [id, { day: K, title: id, start: '09:00', end: '10:00', done, color: 'sage' }];
+    set(`dayPlan.blocks = ${JSON.stringify(Object.fromEntries([blk('a', true), blk('b', true), blk('c', true)]))}`);
+    eq('plan: 3 of 3 blocks done -> 15 + 25', pp(K, 'plan'), 40);
+    set(`dayPlan.blocks = ${JSON.stringify(Object.fromEntries([blk('a', true)]))}`);
+    eq('plan: a single block done -> 5 (the bonus needs 3+ blocks)', pp(K, 'plan'), 5);
+    set(`dayPlan.blocks = ${JSON.stringify(Object.fromEntries([blk('a', true), blk('b', true), blk('c', true), blk('d', false), blk('e', false)]))}`);
+    eq('plan: 3 of 5 done (60%) -> 15, no bonus', pp(K, 'plan'), 15);
+    resetAll();
+    set(`habits.items = ${JSON.stringify({ a: H('a', { [K]: 1 }), b: H('b', { [K]: 0 }) })}`);
+    eq('habits: 1 of 2 ticked -> 10', pp(K, 'habits'), 10);
+    set(`habits.items = ${JSON.stringify({ a: H('a', { [K]: 1 }), b: H('b', { [K]: 1 }) })}`);
+    eq('habits: both ticked -> 20 + 20', pp(K, 'habits'), 40);
+    set(`habits.items = ${JSON.stringify({ a: H('a', { [K]: 1 }), b: H('b', {}, noonOf(5, 12)) })}`);
+    eq('habits: a habit added later does not block "all ticked"', pp(K, 'habits'), 30);
+    resetAll();
+    set(`sleepLog.entries = ${JSON.stringify({ [K]: { bed: '23:00', wake: '07:30' } })}`);
+    eq('sleep: 8.5 h -> 5 + 20', pp(K, 'sleep'), 25);
+    set(`sleepLog.entries = ${JSON.stringify({ [K]: { bed: '01:00', wake: '07:00' } })}`);
+    eq('sleep: 6 h -> 5', pp(K, 'sleep'), 5);
+    resetAll();
+    set(`journal.entries = ${JSON.stringify({ [K]: { rating: null, text: 'went ok' } })}`);
+    eq('journal: some text -> 15', pp(K, 'journal'), 15);
+    set(`journal.entries = ${JSON.stringify({ [K]: { rating: 7, text: '' } })}`);
+    eq('journal: a rating only -> 15', pp(K, 'journal'), 15);
+    set(`journal.entries = ${JSON.stringify({ [K]: { rating: null, text: '  ' } })}`);
+    eq('journal: blank -> 0', pp(K, 'journal'), 0);
+
+    group('pointsBalance: live, saved and locked days (today is 2026-06-17)');
+    resetAll();
+    const base0 = bal().balance;   // other devices' seeded timer days from May
+    set(`store.days = ${JSON.stringify({ '2026-06-17': D(3600) })}`);
+    eq('today counts live: +60', [bal().balance - base0, bal().today], [60, 60]);
+    set(`store.days = {}`);
+    eq('  and goes back down when the focus is gone', bal().balance - base0, 0);
+    set(`store.days = ${JSON.stringify({ '2026-06-12': D(3600) })}`);
+    eq('5 days ago: counted and saved', [bal().balance - base0, g(`pointsLog.days['2026-06-12']`)], [60, 60]);
+    set(`store.days = {}`);
+    eq('  never drops below the saved value (e.g. plan blocks deleted)', bal().balance - base0, 60);
+    set(`store.days = ${JSON.stringify({ '2026-06-12': D(7200) })}`);
+    eq('  but can still go up (data synced in late)', [bal().balance - base0, g(`pointsLog.days['2026-06-12']`)], [170, 170]);
+    resetAll(); bal();
+    set(`store.days = ${JSON.stringify({ '2026-05-28': D(3600) })}; pointsLog.days['2026-05-28'] = 99;`);
+    eq('20 days ago with a saved value: locked at it', bal().balance - base0, 99);
+    resetAll(); bal();
+    set(`store.days = ${JSON.stringify({ '2026-05-28': D(3600) })}`);
+    eq('20 days ago, never saved: worked out once and saved', [bal().balance - base0, g(`pointsLog.days['2026-05-28']`)], [60, 60]);
+    resetAll(); bal();
+    set(`store.days = ${JSON.stringify({ '2026-06-18': D(3600) })}`);
+    eq('a future day is not counted', bal().balance - base0, 0);
+    ok('the points log was written to storage', JSON.parse(w.localStorage.getItem('pomodoro-points-v1')).days);
+    resetAll();
+    set(`store.days = ${JSON.stringify({ '2026-06-17': D(7200) })}`);
+    g('renderPointsCard()');
+    eq('Today page card shows today and the balance', [$('dbPoints').querySelector('.pt-today b').textContent, $('dbPointsBal').textContent],
+      ['+170', `${(base0 + 170).toLocaleString()} collected`]);
+    resetAll();
 
     // ------------------------------------------------------------ sync.js: mergedDay
     // This frame's device id is "thisdev"; devB and devC were seeded into its saved list of other
