@@ -6,7 +6,8 @@
 # Both stay on top of every window until you press their hotkey again or Esc: while one is
 # meant to be up it can't be minimised or hidden behind other windows (it's put back within
 # a second).
-# Neither window can be resized or maximised: it snaps back to its own size.
+# Neither window can be resized or maximised (it snaps back to its own size), and neither
+# shows on the taskbar or in Alt+Tab.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
 # so it appears instantly. (Opening a fresh Chrome window each time flashed it at Chrome's
@@ -214,6 +215,24 @@ def lock_size(hwnd):
                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
 
 
+WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = 0x00000080, 0x00040000
+
+
+def hide_from_taskbar(hwnd):
+    """A tool window: no taskbar button and not in Alt+Tab. The taskbar only notices the
+    change when the window is shown, so a showing window is hidden and shown again."""
+    ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    want = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
+    if ex == want or hwnd in launch['hidden']:   # still starting: set_visible would undo it
+        return
+    shown = user32.IsWindowVisible(hwnd)
+    if shown:
+        user32.ShowWindow(hwnd, SW_HIDE)
+    user32.SetWindowLongW(hwnd, GWL_EXSTYLE, want)
+    if shown:
+        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+
+
 def hold_size(hwnd, kind):
     """Undo a resize or maximise: back to the window's own size, where it is now."""
     if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
@@ -332,6 +351,7 @@ def launch_window(cfg, kind, show):
                 if not show:
                     user32.ShowWindow(hwnd, SW_HIDE)
                 set_visible(hwnd)
+                hide_from_taskbar(hwnd)
                 if show:
                     show_window(hwnd, kind)
                 break
@@ -395,6 +415,7 @@ def check_windows():
             up[kind] = False
             continue
         lock_size(hwnd)
+        hide_from_taskbar(hwnd)
         hold_size(hwnd, kind)
         if up[kind]:
             if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
