@@ -123,7 +123,9 @@ function resetPopup() {
 function closePopup() {
   if (!POPUP_KEEP) { window.close(); return; }
   resetPopup();
-  document.title = POPUP_TITLE + ' (hide)';
+  // the hotkey reacts to the title changing, so make sure it does
+  if (document.title !== POPUP_TITLE) document.title = POPUP_TITLE;
+  setTimeout(() => { document.title = POPUP_TITLE + ' (hide)'; }, 0);
 }
 
 // shown again by the hotkey
@@ -141,6 +143,7 @@ function startPopup() {
   $('qaDialog').show();   // not modal: it fills the window
   $('qaDialogInput').focus();
   window.addEventListener('focus', popupShown);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) popupShown(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePopup(); });
 }
 // click on the dimmed background closes it
