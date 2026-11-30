@@ -6,6 +6,7 @@
 #               hides it). It shows the session running in the app, or lets you start one.
 #               While it's meant to be up it can't be minimised or hidden behind other windows:
 #               it's put back within a second. Drag it by its title bar; it stays where you put it.
+# Neither window can be resized or maximised: it snaps back to its own size.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
 # so it appears instantly. (Opening a fresh Chrome window each time flashed it at Chrome's
@@ -63,6 +64,7 @@ for fn, args in {
     'SetForegroundWindow': [wintypes.HWND],
     'IsWindowVisible': [wintypes.HWND],
     'IsIconic': [wintypes.HWND],
+    'IsZoomed': [wintypes.HWND],
     'GetWindowTextLengthW': [wintypes.HWND],
     'GetWindowTextW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
     'GetClassNameW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
@@ -166,26 +168,63 @@ class MONITORINFO(ctypes.Structure):
     _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', RECT), ('rcWork', RECT), ('dwFlags', wintypes.DWORD)]
 
 
+def monitor_scale(monitor):
+    dpi_x, dpi_y = ctypes.c_uint(96), ctypes.c_uint(96)
+    try:
+        ctypes.windll.shcore.GetDpiForMonitor(ctypes.c_void_p(monitor), 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y))
+    except Exception:
+        pass
+    return dpi_x.value / 96
+
+
+def window_size(monitor, kind):
+    """The window's fixed size in real pixels on that screen."""
+    scale = monitor_scale(monitor)
+    width, height = WINDOWS[kind]['size']
+    return round(width * scale), round(height * scale)
+
+
 def place(hwnd, monitor, kind):
     """Top centre (or top right) of the screen the mouse is on."""
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
     work = info.rcWork
-    dpi_x, dpi_y = ctypes.c_uint(96), ctypes.c_uint(96)
-    try:
-        ctypes.windll.shcore.GetDpiForMonitor(ctypes.c_void_p(monitor), 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y))
-    except Exception:
-        pass
-    scale = dpi_x.value / 96
-    width, height = WINDOWS[kind]['size']
-    w, h = round(width * scale), round(height * scale)
+    scale = monitor_scale(monitor)
+    w, h = window_size(monitor, kind)
     if WINDOWS[kind]['corner'] == 'topright':
         x = work.right - w - round(GAP * scale)
     else:
         x = work.left + (work.right - work.left - w) // 2
     y = work.top + round(GAP * scale)
     user32.SetWindowPos(hwnd, None, x, y, w, h, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
+
+
+# ------------------------------------------------------------------ fixed size
+GWL_STYLE, GWL_EXSTYLE, WS_CAPTION, WS_EX_LAYERED, LWA_ALPHA = -16, -20, 0x00C00000, 0x00080000, 0x2
+WS_THICKFRAME, WS_MAXIMIZEBOX, SWP_NOZORDER, SWP_FRAMECHANGED, SW_RESTORE = 0x00040000, 0x00010000, 0x0004, 0x0020, 9
+
+
+def lock_size(hwnd):
+    """No resize border or maximise button (Chrome may still offer them, so hold_size backs this up)."""
+    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+    if style & (WS_THICKFRAME | WS_MAXIMIZEBOX):
+        user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~(WS_THICKFRAME | WS_MAXIMIZEBOX))
+        user32.SetWindowPos(hwnd, None, 0, 0, 0, 0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+
+
+def hold_size(hwnd, kind):
+    """Undo a resize or maximise: back to the window's own size, where it is now."""
+    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        return
+    if user32.IsZoomed(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
+    r = RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    w, h = window_size(user32.MonitorFromWindow(hwnd, 2), kind)   # MONITOR_DEFAULTTONEAREST
+    if (r.right - r.left, r.bottom - r.top) != (w, h):
+        user32.SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE)
 
 
 def mouse_monitor():
@@ -206,7 +245,7 @@ user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMOD
                                    wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
 user32.SetWinEventHook.restype = wintypes.HANDLE
 EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE = 0x8000, 0x8002, 0x800C
-GWL_STYLE, GWL_EXSTYLE, WS_CAPTION, WS_EX_LAYERED, LWA_ALPHA = -16, -20, 0x00C00000, 0x00080000, 0x2
+EVENT_OBJECT_LOCATIONCHANGE = 0x800B
 launch = {'until': 0.0, 'monitor': None, 'kind': 'add', 'hidden': {}}
 timer_up = {'on': False}   # the timer is meant to be showing (Ctrl+0), so put it back if it goes
 
@@ -239,6 +278,11 @@ def on_win_event(hook, event, hwnd, id_object, id_child, thread, ms):
         elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (open)':
             open_app()
         return
+    if event == EVENT_OBJECT_LOCATIONCHANGE:   # moved or resized: keep its size
+        kind = kind_of_title(title_of(hwnd))
+        if kind and time.monotonic() > launch['until']:
+            hold_size(hwnd, kind)
+        return
     if time.monotonic() > launch['until'] or user32.GetParent(hwnd):
         return
     if user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION:   # menus and tooltips have no title bar
@@ -252,7 +296,7 @@ win_event_proc = WinEventProc(on_win_event)   # kept so it isn't garbage collect
 def watch_windows():
     # WINEVENT_OUTOFCONTEXT (0): the events come to this thread's message loop
     user32.SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, None, win_event_proc, 0, 0, 0)
-    user32.SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, None, win_event_proc, 0, 0, 0)
+    user32.SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, None, win_event_proc, 0, 0, 0)
 
 
 # ------------------------------------------------------------------ opening windows
@@ -281,6 +325,7 @@ def launch_window(cfg, kind, show):
         for _ in range(200):   # up to 10 s for the page to load
             hwnd = find_window(kind)
             if hwnd:
+                lock_size(hwnd)
                 place(hwnd, monitor, kind)
                 time.sleep(0.15)   # let the page draw at its new size
                 if kind == 'timer':
@@ -352,8 +397,13 @@ def on_hotkey(cfg, kind):
 
 
 def check_timer():
-    """Every second: while the timer is meant to be up, undo minimising, Show desktop (Win+D)
-    or anything else that hid it, and keep it above other windows."""
+    """Every second: keep both windows at their size, and while the timer is meant to be up,
+    undo minimising, Show desktop (Win+D) or anything else that hid it, and keep it on top."""
+    for kind in WINDOWS:
+        hwnd = find_window(kind)
+        if hwnd:
+            lock_size(hwnd)
+            hold_size(hwnd, kind)
     if not timer_up['on']:
         return
     hwnd = find_window('timer')
