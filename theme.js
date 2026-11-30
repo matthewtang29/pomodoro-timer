@@ -1,6 +1,6 @@
 // ================================================================= THEME
 // Appearance (system / light / dark). Saved in the browser.
-// The colors are fixed: sage green and peach, set in style.css.
+// The colors are fixed: sage green and greys, set in style.css.
 // The <head> of index.html applies the saved theme before the page draws.
 
 const THEME_KEY = 'pomodoro-theme';

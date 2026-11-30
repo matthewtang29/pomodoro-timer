@@ -125,7 +125,7 @@ function renderHabits() {
     name.addEventListener('click', () => renameHabit(h.id));
     head.append(name);
     const streak = habitStreak(h);
-    if (streak >= 2) head.append(el('span', 'hb-streak', `🔥 ${streak} days`));
+    if (streak >= 2) head.append(el('span', 'hb-streak', `${streak}-day streak`));
     const stat = el('span', 'hb-stat');
     head.append(stat);
     const del = el('button', 'hb-del', '×');

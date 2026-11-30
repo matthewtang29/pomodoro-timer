@@ -382,7 +382,7 @@
     eq('unstarring keeps the rest of the entry', g(`(e => [e.rating, e.text, e.moods, 'important' in e])(journalEntry('2026-06-11'))`), [7, 'kept', ['fun'], false]);
     g(`journal.entries = { '2026-06-12': { rating: 5, text: 'a', updated: 1, important: true }, '2026-06-11': { rating: 6, text: 'b', updated: 1 } }; jOnlyImportant = true; renderJournalLists()`);
     eq('"Important only" lists starred days only', g(`$('jList').querySelectorAll('.j-entry').length`), 1);
-    eq('the filter button shows the count', g(`$('jOnlyImportant').textContent`), '★ Important only (1)');
+    eq('the filter button shows the count', g(`$('jOnlyImportant').textContent`), 'Important only (1)');
     g(`jOnlyImportant = false; journal.entries = {}; renderJournalLists()`);
     eq('the filter hides when nothing is starred', g(`$('jOnlyImportant').hidden`), true);
 

@@ -180,7 +180,7 @@ function renderSessions(T, list, emptyText) {
   }
   const OUT = {
     running: ['● In progress', 'live'], completed: ['✓ Completed', 'ok'],
-    exited: ['✕ Exited early', ''], disconnected: ['⚠ Disconnected', ''], interrupted: ['⚠ Page closed', ''],
+    exited: ['✕ Exited early', ''], disconnected: ['Disconnected', ''], interrupted: ['Page closed', ''],
   };
   sessions.forEach(x => {
     const li = el('li');

@@ -30,8 +30,8 @@ function quickAddPreview() {
   const p = parseQuickAdd(raw);
   const due = p.due || todayKey();
   box.append(el('span', 'chip title', p.title ? `“${p.title}”` : 'Add a task name'));
-  box.append(el('span', 'chip', '📅 ' + fmtDue(due)));
-  if (p.repeat) box.append(el('span', 'chip', '🔁 ' + REPEAT_LABEL[p.repeat]));
+  box.append(el('span', 'chip', 'Due ' + fmtDue(due)));
+  if (p.repeat) box.append(el('span', 'chip', REPEAT_LABEL[p.repeat]));
   box.append(el('span', 'chip pri-chip ' + ((p.priority || 4) <= 2 ? 'hi' : 'lo'), priLabel(p.priority || 4)));
   const d = p.difficulty || 3;
   const dc = el('span', 'chip'); dc.append(diffDots(d), DIFF_LABEL[d]); box.append(dc);

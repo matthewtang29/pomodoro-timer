@@ -5,7 +5,7 @@
 // Each night syncs as its own cloud document (users/{uid}/sleep/{date}).
 
 const SLEEP_KEY = 'pomodoro-sleep-v1';
-const SLEEP_GOOD_MIN = 7 * 60;   // 7h+ shows green, less shows peach
+const SLEEP_GOOD_MIN = 7 * 60;   // 7h+ shows green, less shows grey
 const QUALITY_WORD = ['', 'Awful', 'Poor', 'Okay', 'Good', 'Great'];
 let sleepLog = loadSleep();
 let sDate = dayKey(Date.now());

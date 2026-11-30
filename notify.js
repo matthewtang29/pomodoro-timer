@@ -59,7 +59,7 @@ const Notify = (() => {
     if (name === 'FOCUS_DONE') {
       if (isLastBlock()) return null;   // "Session complete" comes right after instead
       const brk = s.break ? `${s.break}-minute break` : 'break';
-      return ['Focus block done 🎉', `Time for a ${brk}.${task ? ` Nice work on "${task}".` : ''}`];
+      return ['Focus block done', `Time for a ${brk}.${task ? ` Nice work on "${task}".` : ''}`];
     }
     if (name === 'REST_DONE') {
       const next = s.cycles > 0 ? ` (cycle ${Math.min(s.cycle + 1, s.cycles)} of ${s.cycles})` : '';
@@ -68,7 +68,7 @@ const Notify = (() => {
     if (name === 'SESSION_ENDED') {
       // the final block's totals arrive in the next status line, so count it here
       const blocks = (s.done || 0) + 1, mins = (s.total || 0) + (s.focus || 0);
-      return ['Session complete ✅', `${blocks} focus block${blocks === 1 ? '' : 's'}, ${fmtDuration(mins)} of focus. Well done!`];
+      return ['Session complete', `${blocks} focus block${blocks === 1 ? '' : 's'}, ${fmtDuration(mins)} of focus. Well done!`];
     }
     return null;
   }

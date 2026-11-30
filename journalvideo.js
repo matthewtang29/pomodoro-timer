@@ -446,7 +446,7 @@ const JournalVideo = (() => {
     const row = el('div', 'jv-clip');
     const head = el('div', 'jv-head');
     const when = v.at ? new Date(v.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
-    head.append(el('b', null, `${isAudio(v) ? '🎙' : '🎥'} ${fmtLen(v.dur)}`), el('span', 'jv-meta', [fmtSize(v.size), when].filter(Boolean).join(' · ')));
+    head.append(el('b', null, `${isAudio(v) ? 'Audio' : 'Video'} ${fmtLen(v.dur)}`), el('span', 'jv-meta', [fmtSize(v.size), when].filter(Boolean).join(' · ')));
     row.append(head);
     if (!held.has(v.id)) {
       const where = v.device === (typeof Sync !== 'undefined' && Sync.deviceId) ? 'This clip is no longer stored on this device.'

@@ -744,7 +744,7 @@ const Sync = (() => {
     const status = {
       syncing: 'Syncing…',
       synced: lastSynced ? `✓ Synced ${new Date(lastSynced).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '✓ Up to date',
-      error: `⚠ ${lastError || 'Sync problem'} · will retry`,
+      error: `${lastError || 'Sync problem'} · will retry`,
       off: '',
     }[state] || '';
     box.append(el('p', 'sync-note' + (state === 'error' ? ' sync-err' : ''), status));

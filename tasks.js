@@ -549,8 +549,8 @@ function taskRow(t, opts = {}) {
     const cls = !t.done && t.due < today ? ' overdue' : t.due === today ? ' today' : '';
     meta.append(el('span', 'due' + cls, fmtDue(t.due)));
   }
-  if (t.repeat && REPEAT_LABEL[t.repeat] && !t.done) meta.append(el('span', 'repeat', '🔁 ' + REPEAT_LABEL[t.repeat]));
-  if (t.focusSec >= 60) meta.append(el('span', null, '⏱ ' + fmtSecs(t.focusSec)));
+  if (t.repeat && REPEAT_LABEL[t.repeat] && !t.done) meta.append(el('span', 'repeat', REPEAT_LABEL[t.repeat]));
+  if (t.focusSec >= 60) meta.append(el('span', null, fmtSecs(t.focusSec) + ' focused'));
   if (t.id === currentTaskId) meta.append(el('span', 'pflag', '● on the timer'));
   const subs = subsOf(t);
   if (subs.length) {
@@ -586,7 +586,7 @@ function taskRow(t, opts = {}) {
   }
   const edit = el('button', 't-edit');
   edit.type = 'button';
-  edit.append('✎', el('span', 't-edit-label', ' Edit'));
+  edit.append(el('span', 't-edit-label', 'Edit'));
   edit.setAttribute('aria-label', `Edit "${t.title}"`);
   edit.addEventListener('click', () => { editingId = t.id; if (opts.onEdit) opts.onEdit(); else renderTasks(); });
   actions.append(edit);
@@ -730,8 +730,8 @@ function renderQaPreview() {
   prev.textContent = '';
   if (!$('qaInput').value.trim()) return;
   prev.append(el('span', 'chip title', c.title ? `“${c.title}”` : 'Add a task name'));
-  if (c.due || c.repeat) prev.append(el('span', 'chip', '📅 ' + fmtDue(c.due || todayKey())));
-  if (c.repeat) prev.append(el('span', 'chip', '🔁 ' + REPEAT_LABEL[c.repeat]));
+  if (c.due || c.repeat) prev.append(el('span', 'chip', 'Due ' + fmtDue(c.due || todayKey())));
+  if (c.repeat) prev.append(el('span', 'chip', REPEAT_LABEL[c.repeat]));
   prev.append(el('span', 'chip pri-chip ' + (c.priority <= 2 ? 'hi' : 'lo'), priLabel(c.priority)));
   const dc = el('span', 'chip'); dc.append(diffDots(c.difficulty), DIFF_LABEL[c.difficulty]); prev.append(dc);
   if (c.project) prev.append(el('span', 'chip', '# ' + c.project));

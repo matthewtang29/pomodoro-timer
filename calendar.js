@@ -1,11 +1,13 @@
 // ================================================================= CALENDAR
-// Month view: each day shows its productivity score (color = score band) and the
-// tasks due that day. Clicking a day opens its details below the grid.
+// Month view: each day shows its day rating and productivity score as plain numbers and
+// the tasks due that day. Every cell is the same size; starred days get a green outline.
+// Clicking a day opens its details (all its tasks) below the grid.
 
 let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
 let calSelected = dayKey(Date.now());
 let calMode = 'both';   // what the calendar colors: 'both', 'score' (productivity) or 'mood' (journal rating)
 try { const m = localStorage.getItem('pomodoro-calmode'); if (['both', 'score', 'mood'].includes(m)) calMode = m; } catch (e) {}
+const CAL_TASKS = 3;   // task lines a cell has room for (style.css .cal-cell height)
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -41,47 +43,34 @@ function renderCalendar() {
     top.append(el('span', 'c-date', String(d.getDate())));
     const badges = el('span', 'c-badges');
     const sc = calMode !== 'mood' ? dayScore(k) : null;
+    // plain numbers only: no rating colors, icons or emojis. Every cell is the same size;
+    // tasks that don't fit are counted, and clicking the day lists them all below.
     const je = calMode !== 'score' && typeof journalEntry === 'function' ? journalEntry(k) : null;
-    if (je) {
-      cell.classList.add('mood');
-      paintMood(cell, ratingLo(je), ratingHi(je));   // unrated: neutral m-none
-      if (isRated(je)) {
-        const mb = moodBadge(ratingLo(je), 'c-mood', ratingHi(je));
-        mb.textContent = ratingText(ratingLo(je), ratingHi(je));
-        mb.append(el('small', 'of10', '/10'));   // hidden on narrow screens
-        badges.append(mb);
-      } else {
-        const mb = el('span', 'c-mood m-none', '✎');
-        mb.title = 'Journal written, not rated';
-        badges.append(mb);
-      }
+    if (je && isRated(je)) {
+      const mb = el('span', 'c-mood', ratingText(ratingLo(je), ratingHi(je)));
+      mb.title = 'Day rating';
+      badges.append(mb);
     }
-    if (sc) badges.append(scoreBadge(sc.score, 'c-score'));
+    if (sc) {
+      const sb = el('span', 'c-score', String(sc.score));
+      sb.title = 'Productivity score';
+      badges.append(sb);
+    }
     top.append(badges);
-    // important days: always marked, whatever the calendar is coloring by
+    cell.append(top);
+    // important (starred) days: a green outline, whatever the calendar shows
     const jx = typeof journalEntry === 'function' ? journalEntry(k) : null;
     const imp = typeof isImportant === 'function' && isImportant(jx);
-    if (imp) { cell.classList.add('important'); top.append(starMarker('c-star')); }
-    const cam = je ? clipMarker(je, 'c-cam') : null;
-    if (cam) cam.textContent = '🎥';   // the length is in the day panel; cells are small
-    cell.append(top);
-    const mchips = jx && typeof moodChips === 'function' ? moodChips(jx, true) : null;
-    if (mchips) { mchips.className = 'c-moods'; cell.append(mchips); }
-
-    if (cam) badges.prepend(cam);
+    if (imp) cell.classList.add('important');
+    const mchips = jx && typeof entryMoods === 'function' && entryMoods(jx).length ? true : null;
 
     const due = tasksDueOn(k);
-    due.slice(0, 3).forEach(t => {
-      const row = el('div', 'c-task' + (t.done ? ' done' : ''));
-      const dot = el('i');
-      dot.style.background = `var(--p${t.priority})`;
-      row.append(dot, t.title);
-      cell.append(row);
-    });
-    if (due.length > 3) cell.append(el('div', 'c-more', `+${due.length - 3} more`));
+    const fit = due.length > CAL_TASKS ? CAL_TASKS - 1 : CAL_TASKS;   // leave a line for "+N more"
+    due.slice(0, fit).forEach(t => cell.append(el('div', 'c-task' + (t.done ? ' done' : ''), t.title)));
+    if (due.length > fit) cell.append(el('div', 'c-more', `+${due.length - fit} more`));
     if (due.length) {
       const dots = el('div', 'c-dots');
-      due.slice(0, 6).forEach(t => { const i2 = el('i'); i2.style.background = t.done ? 'var(--line)' : `var(--p${t.priority})`; dots.append(i2); });
+      due.slice(0, 6).forEach(t => dots.append(el('i', t.done ? 'done' : null)));
       cell.append(dots);
     }
 
@@ -116,12 +105,11 @@ function renderCalDay() {
   const head = el('div', 'day-head');
   const je0 = typeof journalEntry === 'function' ? journalEntry(k) : null;
   const h3 = el('h3', null, d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }));
-  if (isImportant(je0)) h3.prepend(starMarker('c-star'), ' ');
   head.append(h3);
   const sc = dayScore(k);
   if (sc) {
     const s = el('span', 'score-label');
-    s.append('Score ', scoreBadge(sc.score));
+    s.append('Score ', el('b', null, String(sc.score)));
     head.append(s);
   } else if (k > today) {
     head.append(el('span', 'score-label', 'Upcoming'));
@@ -132,13 +120,12 @@ function renderCalDay() {
   const je = typeof journalEntry === 'function' ? journalEntry(k) : null;
   if (je || k <= today) {
     const jbox = el('div', 'day-journal');
-    if (je) paintMood(jbox, ratingLo(je), ratingHi(je));
     const jh = el('div', 'day-journal-head');
     const jt = el('b', null, 'Journal');
     jh.append(jt);
-    if (je) jh.append(moodBadge(ratingLo(je), null, ratingHi(je)));
+    if (je) jh.append(isRated(je) ? el('span', 'day-rating', `${ratingText(ratingLo(je), ratingHi(je))}/10`) : el('span', 'j-unrated', 'Not rated'));
     const imp = isImportant(je);
-    const star = el('button', 'small j-star-btn', imp ? '★ Important' : '☆ Mark important');
+    const star = el('button', 'small j-star-btn', imp ? 'Important' : 'Mark important');
     star.type = 'button';
     star.setAttribute('aria-pressed', String(imp));
     star.title = imp ? 'Unstar this day' : 'Star this day so it stands out on the calendar';
@@ -158,7 +145,7 @@ function renderCalDay() {
     if (chips) jbox.append(chips);
     if (je && je.text) jbox.append(el('p', 'day-journal-text', je.text));
     const jc = je ? entryClips(je) : null;
-    if (jc) jbox.append(el('p', 'day-journal-clips', `🎥 ${jc.n} video clip${jc.n === 1 ? '' : 's'} · ${fmtClipLen(jc.dur)}`));
+    if (jc) jbox.append(el('p', 'day-journal-clips', `${jc.n} video clip${jc.n === 1 ? '' : 's'} · ${fmtClipLen(jc.dur)}`));
     box.append(jbox);
   }
 

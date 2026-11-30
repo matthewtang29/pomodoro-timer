@@ -321,7 +321,7 @@
 
     <div class="extras">
       <label id="soundRow"><input type="checkbox" id="soundChk" checked> Also play a sound on this computer when a timer ends</label>
-      <button id="installBtn" type="button" class="small install" hidden>⬇ Install as an app</button>
+      <button id="installBtn" type="button" class="small install" hidden>Install as an app</button>
       <details>
         <summary>Serial log</summary>
         <pre id="log"></pre>
@@ -417,17 +417,9 @@
     </header>
     <div class="cal-grid" id="calGrid"></div>
     <div class="cal-legends">
-      <div class="cal-legend" id="legendMood">
-        <span>Day rating</span>
-        <span class="q"><i style="background:var(--m-red)"></i>1–3</span>
-        <span class="q"><i style="background:var(--m-orange)"></i>4–5</span>
-        <span class="q"><i style="background:var(--m-yellow)"></i>6–8</span>
-        <span class="q"><i style="background:var(--m-green)"></i>9–10</span>
-      </div>
-      <div class="cal-legend"><span><span class="legend-star">★</span> = important day</span></div>
-      <div class="cal-legend" id="legendScore">
-        <span>Number on the right = productivity score</span>
-      </div>
+      <div class="cal-legend" id="legendMood"><span>Number on the left = day rating</span></div>
+      <div class="cal-legend"><span><i class="legend-imp"></i>Green outline = important day</span></div>
+      <div class="cal-legend" id="legendScore"><span>Number on the right = productivity score</span></div>
     </div>
     <div class="box pad" id="calDay"></div>
   </div>
@@ -441,7 +433,7 @@
           <p id="jTitle">How was today?</p>
         </div>
         <div class="j-head-actions">
-          <button type="button" class="small j-star-btn" id="jStar" aria-pressed="false">☆ Mark as important</button>
+          <button type="button" class="small j-star-btn" id="jStar" aria-pressed="false">Mark as important</button>
           <label class="inline-field">Date <input type="date" id="jDate"></label>
         </div>
       </header>
@@ -496,7 +488,7 @@
     <section class="section">
       <div class="section-head">
         <h3>Entries</h3>
-        <button type="button" class="small j-filter-btn" id="jOnlyImportant" aria-pressed="false" hidden>★ Important only</button>
+        <button type="button" class="small j-filter-btn" id="jOnlyImportant" aria-pressed="false" hidden>Important only</button>
       </div>
       <div id="jList"></div>
     </section>

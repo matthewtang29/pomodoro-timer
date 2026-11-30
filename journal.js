@@ -65,11 +65,11 @@ function entryHasContent(e) {
 // entry.important: true marks a day worth coming back to (a star on the calendar and in lists).
 // entry.moods: list of mood ids from MOODS. Both are left off the entry when unset.
 const MOODS = [
-  ['happy', '😊', 'Happy'], ['fun', '🎉', 'Fun'], ['excited', '🤩', 'Excited'], ['grateful', '🙏', 'Grateful'],
-  ['calm', '😌', 'Calm'], ['studious', '📚', 'Studious'], ['productive', '💪', 'Productive'], ['reflective', '🤔', 'Reflective'],
-  ['tired', '😴', 'Tired'], ['stressed', '😣', 'Stressed'], ['anxious', '😰', 'Anxious'], ['sad', '😢', 'Sad'],
-  ['angry', '😠', 'Angry'], ['sick', '🤒', 'Sick'],
-].map(([id, icon, name]) => ({ id, icon, name }));
+  ['happy', 'Happy'], ['fun', 'Fun'], ['excited', 'Excited'], ['grateful', 'Grateful'],
+  ['calm', 'Calm'], ['studious', 'Studious'], ['productive', 'Productive'], ['reflective', 'Reflective'],
+  ['tired', 'Tired'], ['stressed', 'Stressed'], ['anxious', 'Anxious'], ['sad', 'Sad'],
+  ['angry', 'Angry'], ['sick', 'Sick'],
+].map(([id, name]) => ({ id, name }));
 const MOOD_BY_ID = Object.fromEntries(MOODS.map(m => [m.id, m]));
 
 function isImportant(e) { return !!e && e.important === true; }
@@ -79,20 +79,20 @@ function entryMoods(e) {
   return MOODS.filter(m => have.includes(m.id));
 }
 function moodNames(e) { return entryMoods(e).map(m => m.name.toLowerCase()).join(', '); }
-// "📚 Studious" chips (or icons only) for lists and the calendar day panel
-function moodChips(e, iconsOnly) {
+// "Studious" chips for lists and the calendar day panel
+function moodChips(e) {
   const ms = entryMoods(e);
   if (!ms.length) return null;
   const box = el('span', 'j-moods');
   ms.forEach(m => {
-    const c = el('span', 'j-mood-chip', iconsOnly ? m.icon : `${m.icon} ${m.name}`);
+    const c = el('span', 'j-mood-chip', m.name);
     c.title = m.name;
     box.append(c);
   });
   return box;
 }
 function starMarker(cls) {
-  const s = el('span', cls || 'j-star', '★');
+  const s = el('span', cls || 'j-star', 'Important');
   s.title = 'Important day';
   return s;
 }
@@ -121,11 +121,11 @@ function entryClips(e) {
   return v.length ? { n: v.length, dur: v.reduce((a, x) => a + (x.dur || 0), 0) } : null;
 }
 function fmtClipLen(ms) { const s = Math.round((ms || 0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
-// "🎥 2:31" marker for lists and the calendar
+// "Video 2:31" marker for lists and the calendar
 function clipMarker(e, cls) {
   const c = entryClips(e);
   if (!c) return null;
-  const m = el('span', cls || 'j-cam', `🎥 ${fmtClipLen(c.dur)}`);
+  const m = el('span', cls || 'j-cam', `Video ${fmtClipLen(c.dur)}`);
   m.title = `${c.n} video clip${c.n === 1 ? '' : 's'}, ${fmtClipLen(c.dur)} in all`;
   return m;
 }
@@ -215,7 +215,7 @@ function buildMoodPicker() {
     b.type = 'button';
     b.dataset.mood = m.id;
     b.setAttribute('aria-pressed', 'false');
-    b.append(el('span', 'j-mood-icon', m.icon), m.name);
+    b.append(m.name);
     b.addEventListener('click', () => {
       jMoods = jMoods.includes(m.id) ? jMoods.filter(x => x !== m.id) : [...jMoods, m.id];
       markDirty();
@@ -232,7 +232,7 @@ function paintMoods() {
 function paintStar() {
   const b = $('jStar');
   b.setAttribute('aria-pressed', String(jImportant));
-  b.textContent = jImportant ? '★ Important day' : '☆ Mark as important';
+  b.textContent = jImportant ? 'Important day' : 'Mark as important';
   b.title = jImportant ? 'Starred: highlighted on the calendar. Click to unstar.' : 'Star this day so it stands out on the calendar and is easy to find again';
 }
 
@@ -370,15 +370,13 @@ function renderJournalLists() {
     const written = e && typeof e.text === 'string' && e.text.trim();
     const what = !e ? 'no entry' : isRated(e) ? `rated ${txt} out of 10` : written ? 'written, not rated' : clips ? 'video only, not rated' : 'not rated';
     const vid = clips ? `, ${clips.n} video clip${clips.n === 1 ? '' : 's'} (${fmtClipLen(clips.dur)})` : '';
-    const firstMood = entryMoods(e)[0];
-    const face = el('b', null, !e ? '–' : isRated(e) ? txt : written ? '✎' : clips ? '🎥' : firstMood ? firstMood.icon : '★');
-    if (clips && (isRated(e) || written)) face.append(el('i', 'j-day-cam', '🎥'));
-    if (isImportant(e)) { cell.classList.add('important'); face.append(el('i', 'j-day-star', '★')); }
+    const face = el('b', null, !e ? '–' : isRated(e) ? txt : '•');   // the title / label says what an unrated day holds
+    if (isImportant(e)) cell.classList.add('important');
     cell.append(face, el('span', null, k === today ? 'Today' : WD[d.getDay()].slice(0, 2) + ' ' + d.getDate()));
     const mood = e && entryMoods(e).length ? `, feeling ${moodNames(e)}` : '';
     const star = isImportant(e) ? ', important day' : '';
     cell.setAttribute('aria-label', `${fmtDay(k, today)}: ${what}${vid}${mood}${star}`);
-    cell.title = `${fmtDay(k, today)}${isImportant(e) ? ' ★' : ''} · ${isRated(e) ? `${txt}/10` : what}${vid}${mood}`;
+    cell.title = `${fmtDay(k, today)}${isImportant(e) ? ' (important)' : ''} · ${isRated(e) ? `${txt}/10` : what}${vid}${mood}`;
     cell.addEventListener('click', () => { switchDate(k); renderJournalLists(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     strip.append(cell);
     if (isRated(e)) vals.push(ratingMid(e));
@@ -401,7 +399,7 @@ function renderJournalLists() {
   const fb = $('jOnlyImportant');
   fb.hidden = !nImp;
   fb.setAttribute('aria-pressed', String(jOnlyImportant));
-  fb.textContent = `★ Important only (${nImp})`;
+  fb.textContent = `Important only (${nImp})`;
   const keys = jOnlyImportant ? all.filter(k => isImportant(journal.entries[k])) : all;
   if (!keys.length) {
     list.append(el('div', 'task-empty', 'No entries yet. Write a few lines or rate your day above.'));
