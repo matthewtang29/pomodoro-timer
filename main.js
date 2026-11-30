@@ -116,6 +116,12 @@ const SingleWindow = (() => {
 
   // this is the open window: do what the new one was opened for
   function onLaunch(msg) {
+    if (msg && msg.type === 'add-task' && msg.fields && typeof msg.fields.title === 'string') {   // from the Ctrl+Space window
+      const t = addTask(msg.fields);
+      channel.postMessage({ type: 'task-added', ref: msg.ref });
+      toast(`Added “${t.title}” · ${fmtDue(t.due)}`, 'View', () => showTab('tasks'));
+      return;
+    }
     if (!msg || msg.type !== 'launch') return;
     try { window.focus(); } catch (e) {}
     if (msg.action) runLaunchAction(msg.action, 0);
@@ -160,27 +166,32 @@ const SingleWindow = (() => {
 })();
 
 // ---------------------------------------------------------------- first render
-if (!('serial' in navigator)) {
-  $('unsupported').hidden = false;
-  $('connectBtn').disabled = true;
-}
-loadSettings();
-updateTotalHint();
-qaDefaults();
-renderProjectLists();
-render();
-LocalTimer.start();   // the timer (always, unless BOARD_RUNS_TIMER in app.js hands it to the board)
-Sync.start();         // reconnects cloud sync if you signed in before
-Notify.start();       // timer-finished alerts (settings in the ⚙ menu)
-Push.start();         // alerts while the app is closed (needs sign-in)
-showTab((location.hash || '').slice(1) || 'timer');
-SingleWindow.start();  // only one Pomegranate window at a time; also runs a shortcut's action
+if (IS_POPUP) {
+  // the Ctrl+Space window: just the quick-add box, no timer, sync or one-window check
+  startPopup();
+} else {
+  if (!('serial' in navigator)) {
+    $('unsupported').hidden = false;
+    $('connectBtn').disabled = true;
+  }
+  loadSettings();
+  updateTotalHint();
+  qaDefaults();
+  renderProjectLists();
+  render();
+  LocalTimer.start();   // the timer (always, unless BOARD_RUNS_TIMER in app.js hands it to the board)
+  Sync.start();         // reconnects cloud sync if you signed in before
+  Notify.start();       // timer-finished alerts (settings in the ⚙ menu)
+  Push.start();         // alerts while the app is closed (needs sign-in)
+  showTab((location.hash || '').slice(1) || 'timer');
+  SingleWindow.start();  // only one Pomegranate window at a time; also runs a shortcut's action
 
-// The installed app reconnects to the timer it used last time, without the port picker
-if (isInstalledApp && 'serial' in navigator) {
-  navigator.serial.getPorts().then(ports => {
-    if (ports.length === 1 && !port) connect(ports[0]);
-  }).catch(() => {});
+  // The installed app reconnects to the timer it used last time, without the port picker
+  if (isInstalledApp && 'serial' in navigator) {
+    navigator.serial.getPorts().then(ports => {
+      if (ports.length === 1 && !port) connect(ports[0]);
+    }).catch(() => {});
+  }
 }
 
 // No pinch zoom on iPhone: Safari ignores user-scalable=no in the viewport tag, so stop its

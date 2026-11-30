@@ -53,17 +53,66 @@ $('qaDialogForm').addEventListener('submit', e => {
   e.preventDefault();
   const p = parseQuickAdd($('qaDialogInput').value);
   if (!p.title) { $('qaDialogInput').focus(); return; }
-  const t = addTask({ title: p.title, due: p.due || todayKey(), priority: p.priority, difficulty: p.difficulty, project: qaDialogProject(p), repeat: p.repeat });
+  const fields = { title: p.title, due: p.due || todayKey(), priority: p.priority, difficulty: p.difficulty, project: qaDialogProject(p), repeat: p.repeat };
+  if (IS_POPUP) { popupAdd(fields); return; }
+  const t = addTask(fields);
   $('qaDialog').close();
   toast(`Added “${t.title}” · ${fmtDue(t.due)}`, 'View', () => showTab('tasks'));
 });
-$('qaDialogCancel').addEventListener('click', () => $('qaDialog').close());
+$('qaDialogCancel').addEventListener('click', () => IS_POPUP ? window.close() : $('qaDialog').close());
+
+// ---------------------------------------------------------------- the Ctrl+Space window
+// ./?popup=add is a small window of its own (opened by hotkeys/quickadd-hotkey.pyw, which
+// holds Ctrl+Space for all of Windows). It shows only the quick-add box. With the app open,
+// it hands the task to that window, which adds and syncs it as usual; with no window open,
+// it saves to storage (addTaskToStorage) and the app uploads it next time it opens.
+const IS_POPUP = document.documentElement.classList.contains('popup');
+const WINDOW_LOCK = 'pomegranate-window';   // held by the open app window (main.js)
+
+async function appWindowOpen() {
+  try { return navigator.locks && (await navigator.locks.query()).held.some(l => l.name === WINDOW_LOCK); }
+  catch (e) { return false; }
+}
+
+// Ask the open window to add it; true once it says it did
+function handToAppWindow(fields) {
+  if (!('BroadcastChannel' in window)) return Promise.resolve(false);
+  const ch = new BroadcastChannel(WINDOW_LOCK);
+  const ref = newId();
+  return new Promise(resolve => {
+    const done = ok => { clearTimeout(timer); ch.close(); resolve(ok); };
+    const timer = setTimeout(() => done(false), 2000);
+    ch.onmessage = e => { if (e.data && e.data.type === 'task-added' && e.data.ref === ref) done(true); };
+    ch.postMessage({ type: 'add-task', ref, fields });
+  });
+}
+
+let popupBusy = false;
+async function popupAdd(fields) {
+  if (popupBusy) return;
+  popupBusy = true;
+  let ok;
+  if (await appWindowOpen()) ok = await handToAppWindow(fields);
+  else { addTaskToStorage(fields); ok = true; }
+  popupBusy = false;
+  if (!ok) { toast("Pomegranate didn't answer. Try again, or add it in the app."); return; }
+  window.close();
+}
+
+function startPopup() {
+  $('qaDialogInput').value = '';
+  quickAddPreview();
+  $('qaDialog').show();   // not modal: it fills the window
+  $('qaDialogInput').focus();
+  window.addEventListener('focus', () => $('qaDialogInput').focus());
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') window.close(); });
+}
 // click on the dimmed background closes it
 $('qaDialog').addEventListener('click', e => { if (e.target === $('qaDialog')) $('qaDialog').close(); });
 
 // ---------------------------------------------------------------- keys
 document.addEventListener('keydown', e => {
-  if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
+  if (IS_POPUP || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
   if (e.code === 'Space') {            // add a task (press again to close the box)
     e.preventDefault();
     if ($('qaDialog').open) $('qaDialog').close();

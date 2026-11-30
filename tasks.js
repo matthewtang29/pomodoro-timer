@@ -173,6 +173,14 @@ function projects() {
 
 // ---------------------------------------------------------------- mutations
 function addTask(fields) {
+  const t = newTask(fields);
+  tasks.items.push(t);
+  saveTasks();
+  refreshTaskViews();
+  return t;
+}
+
+function newTask(fields) {
   const t = {
     id: newId(),
     title: fields.title,
@@ -185,9 +193,18 @@ function addTask(fields) {
     focusSec: 0,
   };
   if (fields.repeat) t.repeat = fields.repeat;
-  tasks.items.push(t);
-  saveTasks();
-  refreshTaskViews();
+  return t;
+}
+
+// The small Ctrl+Space window (./?popup=add) saves here when no Pomegranate window is open.
+// It doesn't run cloud sync, so it writes the task straight to storage with its own update
+// time; the next time the app opens, sync sees a task the cloud doesn't have and uploads it.
+function addTaskToStorage(fields) {
+  const list = loadTasks();
+  const t = newTask(fields);
+  t.u = Date.now();
+  list.items.push(t);
+  safeSetItem(TASKS_KEY, JSON.stringify(list));
   return t;
 }
 

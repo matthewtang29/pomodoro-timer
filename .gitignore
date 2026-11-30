@@ -15,6 +15,7 @@ desktop.ini
 .env
 .env.*
 *.local
+hotkeys/quickadd-hotkey.json
 *.pem
 *.key
 vapid-private-key.txt

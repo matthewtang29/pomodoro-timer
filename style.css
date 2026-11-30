@@ -148,7 +148,7 @@ button.soft { border-color: transparent; background: var(--hover); color: var(--
 .link-btn:hover:not(:disabled) { background: none; }
 
 /* ---------- inputs ---------- */
-select, input[type="date"], input[type="text"], .qa-opts input, .te-title, .cmdrow input, .day-add input, .sub-add input {
+select, input[type="date"], input[type="text"], .qa-opts input, .te-title, .day-add input, .sub-add input {
   font: inherit; font-size: 13px; color: var(--text); background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 10px;
 }
@@ -308,15 +308,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .extras { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; color: var(--muted); }
 .extras label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .extras input[type="checkbox"], .tm-check input { accent-color: var(--accent); }
-.extras details { flex-basis: 100%; }
 summary { cursor: pointer; color: var(--muted); }
-pre#log {
-  background: var(--field); border: 1px solid var(--line); border-radius: 8px;
-  padding: 10px; height: 180px; overflow: auto; margin: 8px 0;
-  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; color: var(--text-2);
-}
-.cmdrow { display: flex; gap: 8px; margin-top: 8px; }
-.cmdrow input { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
 .hint { font-size: 12px; color: var(--faint); line-height: 1.6; margin: 0; padding-top: 20px; border-top: 1px solid var(--line); }
 .timer-view .extras, .timer-view .hint { margin-top: 24px; }
 
@@ -433,6 +425,15 @@ pre#log {
 .qa-dialog .qa-row input { height: 32px; }
 .qa-dialog .qa-preview { margin-top: 10px; }
 .qa-dialog .qa-help { margin-top: 12px; }
+
+/* the small "Add a task" window (./?popup=add, opened by the global Ctrl+Space hotkey) */
+html.popup, html.popup body { background: var(--surface); overflow: hidden; }
+html.popup body { padding: 0; min-height: 0; }
+html.popup body > :not(#qaDialog):not(.toast) { display: none !important; }
+html.popup .qa-dialog {
+  position: static; display: block; width: auto; max-width: none; margin: 0;
+  padding: 18px 22px; border: 0; border-radius: 0; box-shadow: none;
+}
 
 /* ======================================================= calendar */
 .cal-nav { display: flex; gap: 4px; }

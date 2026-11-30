@@ -226,7 +226,6 @@ function handleBoardLine(line) {
 // at: optional time the line refers to (used by the built-in timer)
 function handleLine(line, at) {
   if (line.startsWith('STATE ')) {
-    if ($('showStates').checked) log('< ' + line);
     const s = {};
     line.slice(6).split(' ').forEach(kv => {
       const [k, v] = kv.split('=');
@@ -417,12 +416,8 @@ function fmtDuration(mins) {
   return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
 }
 
-function log(text) {
-  const el = $('log');
-  const lines = (el.textContent + text + '\n').split('\n');
-  el.textContent = lines.slice(-300).join('\n');
-  el.scrollTop = el.scrollHeight;
-}
+// Timer and board messages go to the browser console (F12) for debugging; the page doesn't show them
+function log(text) { console.debug('[timer]', text); }
 
 // ---------------------------------------------------------------- saving
 // Every data save goes through here. If the browser refuses the write (storage full or blocked) the
@@ -530,13 +525,6 @@ $('pauseBtn').addEventListener('click', togglePause);
 $('exitBtn').addEventListener('click', () => send('EXIT'));
 $('yesBtn').addEventListener('click', () => send('YES'));
 $('noBtn').addEventListener('click', () => send('NO'));
-$('cmdBtn').addEventListener('click', sendTyped);
-$('cmdIn').addEventListener('keydown', e => { if (e.key === 'Enter') sendTyped(); });
-
-function sendTyped() {
-  const v = $('cmdIn').value.trim();
-  if (v) { send(v); $('cmdIn').value = ''; }
-}
 function togglePause() {
   if (!status) return;
   if (status.state === 'FOCUS' || status.state === 'REST') send('PAUSE');

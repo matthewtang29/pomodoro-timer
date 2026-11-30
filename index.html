@@ -22,7 +22,7 @@
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.11.23a">
+<link rel="stylesheet" href="style.css?v=2026.11.30a">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -30,6 +30,13 @@
       var t = JSON.parse(localStorage.getItem('pomodoro-theme') || '{}');
       if (t.mode === 'light' || t.mode === 'dark') document.documentElement.dataset.theme = t.mode;
     } catch (e) {}
+    // ./?popup=add is the small "Add a task" window the global Ctrl+Space hotkey opens
+    // (hotkeys/quickadd-hotkey.pyw): only the quick-add box shows. The hotkey finds the
+    // window by this title.
+    if (/[?&]popup=add(&|$)/.test(location.search)) {
+      document.documentElement.classList.add('popup');
+      document.title = 'Add a task · Pomegranate';
+    }
   })();
 </script>
 </head>
@@ -322,19 +329,10 @@
     <div class="extras">
       <label id="soundRow"><input type="checkbox" id="soundChk" checked> Also play a sound on this computer when a timer ends</label>
       <button id="installBtn" type="button" class="small install" hidden>Install as an app</button>
-      <details>
-        <summary>Serial log</summary>
-        <pre id="log"></pre>
-        <label><input type="checkbox" id="showStates"> Show STATE lines</label>
-        <div class="cmdrow">
-          <input id="cmdIn" placeholder="Send a command, e.g. START 25 5 4" autocomplete="off">
-          <button id="cmdBtn">Send</button>
-        </div>
-      </details>
     </div>
 
     <p class="hint">
-      Shortcuts: <kbd>Ctrl</kbd>+<kbd>Space</kbd> adds a task, <kbd>Ctrl</kbd>+<kbd>0</kbd> starts a 25/5 session, and <kbd>Space</kbd> pauses or resumes.
+      Shortcuts: <kbd>Ctrl</kbd>+<kbd>Space</kbd> adds a task (from anywhere in Windows with the hotkey helper in <code>hotkeys/</code>), <kbd>Ctrl</kbd>+<kbd>0</kbd> starts a 25/5 session, and <kbd>Space</kbd> pauses or resumes.
     </p>
   </div>
 
@@ -580,25 +578,25 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.11.23a"></script>
-<script src="claudestatus.js?v=2026.11.23a"></script>
-<script src="app.js?v=2026.11.23a"></script>
-<script src="localtimer.js?v=2026.11.23a"></script>
-<script src="notify.js?v=2026.11.23a"></script>
-<script src="score.js?v=2026.11.23a"></script>
-<script src="analytics.js?v=2026.11.23a"></script>
-<script src="tasks.js?v=2026.11.23a"></script>
-<script src="calendar.js?v=2026.11.23a"></script>
-<script src="journal.js?v=2026.11.23a"></script>
-<script src="journalvideo.js?v=2026.11.23a"></script>
-<script src="habits.js?v=2026.11.23a"></script>
-<script src="sleep.js?v=2026.11.23a"></script>
-<script src="dashboard.js?v=2026.11.23a"></script>
-<script src="sync.js?v=2026.11.23a"></script>
-<script src="livesync.js?v=2026.11.23a"></script>
-<script src="push.js?v=2026.11.23a"></script>
-<script src="theme.js?v=2026.11.23a"></script>
-<script src="shortcuts.js?v=2026.11.23a"></script>
-<script src="main.js?v=2026.11.23a"></script>
+<script src="boardsync.js?v=2026.11.30a"></script>
+<script src="claudestatus.js?v=2026.11.30a"></script>
+<script src="app.js?v=2026.11.30a"></script>
+<script src="localtimer.js?v=2026.11.30a"></script>
+<script src="notify.js?v=2026.11.30a"></script>
+<script src="score.js?v=2026.11.30a"></script>
+<script src="analytics.js?v=2026.11.30a"></script>
+<script src="tasks.js?v=2026.11.30a"></script>
+<script src="calendar.js?v=2026.11.30a"></script>
+<script src="journal.js?v=2026.11.30a"></script>
+<script src="journalvideo.js?v=2026.11.30a"></script>
+<script src="habits.js?v=2026.11.30a"></script>
+<script src="sleep.js?v=2026.11.30a"></script>
+<script src="dashboard.js?v=2026.11.30a"></script>
+<script src="sync.js?v=2026.11.30a"></script>
+<script src="livesync.js?v=2026.11.30a"></script>
+<script src="push.js?v=2026.11.30a"></script>
+<script src="theme.js?v=2026.11.30a"></script>
+<script src="shortcuts.js?v=2026.11.30a"></script>
+<script src="main.js?v=2026.11.30a"></script>
 </body>
 </html>
