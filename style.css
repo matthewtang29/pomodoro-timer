@@ -46,11 +46,11 @@
   --meter-track: var(--track);
   /* task priorities: high = sage green, low = grey (1/2 high, 3/4 low for older tasks) */
   --p1: #8fb996; --p2: #8fb996; --p3: #c4c0b6; --p4: #c4c0b6;
-  /* day rating */
-  --m-red: #e07a68;    --m-red-ink: #ffffff;
-  --m-orange: #f4a582; --m-orange-ink: #2b2b2b;
-  --m-yellow: #e6cf7e; --m-yellow-ink: #2b2b2b;
-  --m-green: #8fb996;  --m-green-ink: #1e3a25;
+  /* day rating: one grey for every score (the number says how the day went) */
+  --m-red: #dedbd3;    --m-red-ink: #1b1b19;
+  --m-orange: #dedbd3; --m-orange-ink: #1b1b19;
+  --m-yellow: #dedbd3; --m-yellow-ink: #1b1b19;
+  --m-green: #dedbd3;  --m-green-ink: #1b1b19;
   /* important (starred) days */
   --star: var(--accent-soft); --star-tint: var(--accent-tint);
   --shadow: 0 10px 30px rgba(40,38,30,.08);
@@ -72,7 +72,8 @@
     --q1: #1f2a22; --q2: #2a3d2e; --q3: #3f5c45; --q4: #6f9c77; --q5: #9cc7a3;
     --q1-ink: #cfccc6; --q2-ink: #e8e6e1; --q3-ink: #ffffff; --q4-ink: #ffffff; --q5-ink: #15261a;
     --p1: #9cc7a3; --p2: #9cc7a3; --p3: #77746e; --p4: #77746e;
-    --m-red: #e0806f; --m-orange: #f2aa8a; --m-yellow: #e3cf86; --m-green: #9cc7a3; --m-green-ink: #15261a;
+    --m-red: #3e423f; --m-orange: #3e423f; --m-yellow: #3e423f; --m-green: #3e423f;
+    --m-red-ink: #e8e6e1; --m-orange-ink: #e8e6e1; --m-yellow-ink: #e8e6e1; --m-green-ink: #e8e6e1;
     --star: var(--accent); --star-tint: var(--accent-tint);
     --shadow: 0 12px 34px rgba(0,0,0,.45);
   }
@@ -91,7 +92,8 @@
   --q1: #1f2a22; --q2: #2a3d2e; --q3: #3f5c45; --q4: #6f9c77; --q5: #9cc7a3;
   --q1-ink: #cfccc6; --q2-ink: #e8e6e1; --q3-ink: #ffffff; --q4-ink: #ffffff; --q5-ink: #15261a;
   --p1: #9cc7a3; --p2: #9cc7a3; --p3: #77746e; --p4: #77746e;
-  --m-red: #e0806f; --m-orange: #f2aa8a; --m-yellow: #e3cf86; --m-green: #9cc7a3; --m-green-ink: #15261a;
+  --m-red: #3e423f; --m-orange: #3e423f; --m-yellow: #3e423f; --m-green: #3e423f;
+    --m-red-ink: #e8e6e1; --m-orange-ink: #e8e6e1; --m-yellow-ink: #e8e6e1; --m-green-ink: #e8e6e1;
     --star: var(--accent); --star-tint: var(--accent-tint);
   --shadow: 0 12px 34px rgba(0,0,0,.45);
 }
@@ -552,7 +554,7 @@ pre#log {
 }
 /* rating ranges (e.g. 4–7): low color → high color */
 .mood-badge.m-range, .j-day.m-range b {
-  background: linear-gradient(90deg, var(--m), var(--m2)); color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35);
+  background: linear-gradient(90deg, var(--m), var(--m2)); color: var(--m-ink);
 }
 .j-day.m-range b { background: linear-gradient(135deg, var(--m), var(--m2)); }
 .j-entry.m-range, .j-entry.m-range.sel, .j-entry.m-range:hover:not(:disabled), .day-journal.m-range {
