@@ -1,6 +1,5 @@
 const $ = (id) => document.getElementById(id);
 const BAUD = 115200;
-const RING_C = 2 * Math.PI * 108;
 
 // Does the connected board run the Pomodoro timer?
 //   false (now): the board is a display only (tasks, Claude status, usage). The timer always
@@ -22,9 +21,7 @@ let status = null;          // last STATE line from the timer, parsed
 let audioCtx = null;
 let lastRingState = undefined;
 
-const ring = $('ring');
-ring.style.strokeDasharray = RING_C;
-ring.style.strokeDashoffset = 0;
+const ring = $('ring');   // the progress bar under the time
 
 // ---------------------------------------------------------------- settings
 const inputs = { focus: $('focusIn'), brk: $('breakIn'), cycles: $('cyclesIn') };
@@ -376,7 +373,7 @@ function render() {
     ring.getBoundingClientRect();
     lastRingState = st;
   }
-  ring.style.strokeDashoffset = RING_C * (1 - Math.max(0, Math.min(1, secs / total)));
+  ring.style.transform = `scaleX(${Math.max(0, Math.min(1, secs / total))})`;
   requestAnimationFrame(() => { ring.style.transition = ''; });
 
   let sub = '';

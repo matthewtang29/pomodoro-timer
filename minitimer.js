@@ -98,6 +98,10 @@ const MiniTimer = (() => {
       $('mtPhase').textContent = phaseText(s);
       const secs = secsLeft(s, now);
       setSegClock($('mtTime'), s.st === 'GETREADY' ? String(secs) : fmtClock(secs));
+      const total = s.st === 'GETREADY' ? 6
+        : s.st === 'FOCUS' || (s.st === 'PAUSED' && s.pausedFrom === 'FOCUS') ? s.focus * 60
+        : s.st === 'REST' || s.st === 'PAUSED' ? s.brk * 60 : 0;
+      $('mtBar').style.transform = `scaleX(${total ? Math.max(0, Math.min(1, secs / total)) : 0})`;
     } else {
       const [f, b, c] = customSettings();
       $('mtCustom').textContent = `${f}/${b} × ${c}`;

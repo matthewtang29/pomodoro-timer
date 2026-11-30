@@ -254,14 +254,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .custom-box .total { margin: 0; padding: 10px 18px; font-size: 13px; color: var(--faint); text-align: center; }
 
 .countdown { display: flex; flex-direction: column; align-items: center; }
-.dial { position: relative; width: min(300px, 78vw); aspect-ratio: 1; }
-.dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.dial circle { fill: none; stroke-width: 4; }
-.dial .track { stroke: var(--track); }
-.dial .prog { stroke: var(--focus); stroke-linecap: round; transition: stroke-dashoffset 1s linear, stroke .3s; }
-[data-phase="rest"] .prog { stroke: var(--rest); }
-[data-phase="paused"] .prog { stroke: var(--paused); }
-.dial-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; padding: 0 30px; }
+.dial { width: min(360px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 18px 0 6px; }
+/* progress bar: time left in this phase (scaleX set by render() in app.js) */
+.bar { width: 100%; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin: 4px 0 10px; }
+.bar-fill { height: 100%; background: var(--focus); border-radius: inherit; transform-origin: left; transition: transform 1s linear, background .3s; }
+[data-phase="rest"] .bar-fill { background: var(--rest); }
+[data-phase="paused"] .bar-fill { background: var(--paused); }
 .phase { font-size: 14px; font-weight: 500; color: var(--muted); }
 [data-phase="focus"] .phase { color: var(--accent-soft); }
 [data-phase="rest"] .phase { color: var(--peach-ink); }
@@ -269,7 +267,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .time { font-size: clamp(56px, 18vw, 80px); font-weight: 400; letter-spacing: -.045em; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
 .sub { font-size: 14px; color: var(--muted); min-height: 21px; }
 /* alarm-clock digits (setSegClock in app.js): lit segments, and the unlit ones faintly */
-.seg-clock svg, .dial .seg-clock svg { display: block; height: .74em; width: auto; overflow: visible; transform: none; }
+.seg-clock svg { display: block; height: .74em; width: auto; overflow: visible; }
 .seg-clock .on { fill: currentColor; }
 .seg-clock .off { fill: currentColor; opacity: .07; }
 .time.seg-clock { margin: 10px 0 8px; }
@@ -469,6 +467,7 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 .mt-time { font-size: 62px; line-height: 1; color: var(--text); }
 .mini-timer[data-phase="paused"] .mt-time { opacity: .55; }
 .mt-time svg { height: .8em; }
+.mt-bar { height: 4px; margin: 6px 0 0; }
 .mt-note { margin: 0; font-size: 12px; color: var(--muted); }
 .mt-actions { display: flex; flex-direction: column; gap: 5px; flex: none; }
 .mt-actions button { height: 28px; min-width: 76px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
