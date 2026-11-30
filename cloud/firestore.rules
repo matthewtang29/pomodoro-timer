@@ -103,7 +103,7 @@ service cloud.firestore {
       // dateOk(day)                                  | sleep.js saveSleepEntry(): sleepLog.entries[$('sDate').value]
       // tomb(d)                                      | sync.js flush(): { deleted: true, u: tomb.sleep[id] }
       // bed, wake: string <= 16 (or missing/null)    | sleep.js saveSleepEntry(): 'HH:MM' from <input type=time>
-      // quality: number, null or missing             | sleep.js saveSleepEntry(): sQuality (1-5 or null)
+      // quality: number, null or missing             | sleep.js saveSleepEntry(): kept from the old entry (1-5 or null)
       // u: number (or missing)                       | sync.js stamp()
       // <= 20 keys                                   | sync.js flush(): clean(e) = { bed, wake, quality, u }
       match /sleep/{day} {

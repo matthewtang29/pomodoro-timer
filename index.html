@@ -22,7 +22,7 @@
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.11.30a">
+<link rel="stylesheet" href="style.css?v=2026.11.30b">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -537,26 +537,26 @@
         <label class="s-field">Woke up <input type="time" id="sWake" required></label>
         <div class="s-total"><span>Slept</span><b id="sDur" class="s-dur">—</b></div>
       </div>
-      <div class="tm-label">How well did you sleep? <span class="faint">(optional)</span></div>
-      <div class="seg s-quality" id="sQuality" role="group" aria-label="Sleep quality"></div>
       <div class="j-actions">
         <button type="button" id="sDelete" class="small danger" hidden>Delete</button>
         <button type="submit" class="primary small" id="sSave">Save night</button>
       </div>
     </form>
 
-    <section class="section">
-      <div class="section-head">
-        <h3>Last 14 nights</h3>
-        <span class="s-legend"><i class="good"></i>7h or more <i class="short"></i>under 7h</span>
+    <section class="section s-trends">
+      <div class="seg s-range" id="sRange" role="group" aria-label="Chart range"></div>
+      <div class="s-head">
+        <div>
+          <div class="s-kicker" id="sStatLabel"></div>
+          <div class="s-big" id="sStatVal"></div>
+          <div class="s-period" id="sStatSub"></div>
+        </div>
+        <div class="cal-nav">
+          <button type="button" id="sPrev" class="icon-btn" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button type="button" id="sNext" class="icon-btn" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
       </div>
-      <div class="sleep-chart" id="sleepChart"></div>
-    </section>
-
-    <section class="section">
-      <h3>Recent nights</h3>
-      <p class="empty-msg" id="sleepEmpty">No nights logged yet.</p>
-      <div class="s-list" id="sleepList"></div>
+      <div class="s-plot" id="sPlot"></div>
     </section>
   </div>
   </div>
@@ -578,25 +578,25 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.11.30a"></script>
-<script src="claudestatus.js?v=2026.11.30a"></script>
-<script src="app.js?v=2026.11.30a"></script>
-<script src="localtimer.js?v=2026.11.30a"></script>
-<script src="notify.js?v=2026.11.30a"></script>
-<script src="score.js?v=2026.11.30a"></script>
-<script src="analytics.js?v=2026.11.30a"></script>
-<script src="tasks.js?v=2026.11.30a"></script>
-<script src="calendar.js?v=2026.11.30a"></script>
-<script src="journal.js?v=2026.11.30a"></script>
-<script src="journalvideo.js?v=2026.11.30a"></script>
-<script src="habits.js?v=2026.11.30a"></script>
-<script src="sleep.js?v=2026.11.30a"></script>
-<script src="dashboard.js?v=2026.11.30a"></script>
-<script src="sync.js?v=2026.11.30a"></script>
-<script src="livesync.js?v=2026.11.30a"></script>
-<script src="push.js?v=2026.11.30a"></script>
-<script src="theme.js?v=2026.11.30a"></script>
-<script src="shortcuts.js?v=2026.11.30a"></script>
-<script src="main.js?v=2026.11.30a"></script>
+<script src="boardsync.js?v=2026.11.30b"></script>
+<script src="claudestatus.js?v=2026.11.30b"></script>
+<script src="app.js?v=2026.11.30b"></script>
+<script src="localtimer.js?v=2026.11.30b"></script>
+<script src="notify.js?v=2026.11.30b"></script>
+<script src="score.js?v=2026.11.30b"></script>
+<script src="analytics.js?v=2026.11.30b"></script>
+<script src="tasks.js?v=2026.11.30b"></script>
+<script src="calendar.js?v=2026.11.30b"></script>
+<script src="journal.js?v=2026.11.30b"></script>
+<script src="journalvideo.js?v=2026.11.30b"></script>
+<script src="habits.js?v=2026.11.30b"></script>
+<script src="sleep.js?v=2026.11.30b"></script>
+<script src="dashboard.js?v=2026.11.30b"></script>
+<script src="sync.js?v=2026.11.30b"></script>
+<script src="livesync.js?v=2026.11.30b"></script>
+<script src="push.js?v=2026.11.30b"></script>
+<script src="theme.js?v=2026.11.30b"></script>
+<script src="shortcuts.js?v=2026.11.30b"></script>
+<script src="main.js?v=2026.11.30b"></script>
 </body>
 </html>

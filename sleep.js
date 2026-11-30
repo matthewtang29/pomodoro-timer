@@ -3,13 +3,15 @@
 //   sleepLog.entries['YYYY-MM-DD'] = { bed: 'HH:MM', wake: 'HH:MM', quality: 1–5 | null }
 // The Calendar shows each night's hours on the day you woke up.
 // Each night syncs as its own cloud document (users/{uid}/sleep/{date}).
+// The page no longer asks for quality, but older nights keep theirs.
 
 const SLEEP_KEY = 'pomodoro-sleep-v1';
 const SLEEP_GOOD_MIN = 7 * 60;   // 7h+ shows green, less shows grey
 const QUALITY_WORD = ['', 'Awful', 'Poor', 'Okay', 'Good', 'Great'];
 let sleepLog = loadSleep();
 let sDate = dayKey(Date.now());
-let sQuality = null;
+// chart: D / W / M / 6M / Y, the day its period is built around, and the bar tapped
+let sRange = 'W', sAnchor = null, sPick = null;
 
 // a day that isn't an object would crash rendering, so drop it
 function cleanSleep(d) {
@@ -46,10 +48,6 @@ function fmtSleep(min) {
   const h = Math.floor(min / 60), m = min % 60;
   return m ? `${h}h ${pad2(m)}m` : `${h}h`;
 }
-function fmtSleepShort(min) {
-  const h = Math.floor(min / 60), m = min % 60;
-  return m ? `${h}h${pad2(m)}` : `${h}h`;
-}
 function fmtTimeOfDay(hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
   return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -66,7 +64,6 @@ function loadSleepEditor(k) {
   const last = e || Object.keys(sleepLog.entries).sort().reverse().map(sleepEntry)[0];
   $('sBed').value = last ? last.bed : '23:00';
   $('sWake').value = last ? last.wake : '07:00';
-  sQuality = e ? e.quality || null : null;
   $('sDelete').hidden = !e;
   $('sSave').textContent = e ? 'Update' : 'Save night';
   $('sNight').textContent = nightLabel(k);
@@ -82,14 +79,14 @@ function paintSleepEditor() {
   const dur = $('sDur');
   dur.textContent = $('sBed').value && $('sWake').value ? fmtSleep(min) : '—';
   dur.className = 's-dur ' + sleepCls(min);
-  document.querySelectorAll('#sQuality button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.q) === sQuality)));
 }
 
 function saveSleepEntry() {
   const k = $('sDate').value || sDate;
   if (!$('sBed').value || !$('sWake').value) { toast('Set a bedtime and a wake-up time'); return; }
   if (k > todayKey()) { toast("That night hasn't happened yet"); return; }
-  sleepLog.entries[k] = { bed: $('sBed').value, wake: $('sWake').value, quality: sQuality };
+  const old = sleepEntry(k);
+  sleepLog.entries[k] = { bed: $('sBed').value, wake: $('sWake').value, quality: (old && old.quality) || null };
   saveSleep();
   toast(`Saved ${fmtSleep(sleepMinutes(sleepLog.entries[k]))} of sleep`);
   renderSleep();
@@ -104,80 +101,234 @@ function deleteSleepEntry() {
   toast('Night deleted', 'Undo', () => { sleepLog.entries[k] = old; saveSleep(); renderSleep(); });
 }
 
+// ---------------------------------------------------------------- chart periods
+const S_RANGES = [['D', 'Day'], ['W', 'Week'], ['M', 'Month'], ['6M', '6 months'], ['Y', 'Year']];
+const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function monthStart(k) { return k.slice(0, 8) + '01'; }
+function addMonths(k, n) { const d = keyToDate(k); return dayKey(new Date(d.getFullYear(), d.getMonth() + n, 1)); }
+function weekStart(k) { return shiftKey(k, -((keyToDate(k).getDay() + 6) % 7)); }   // Monday, like the Calendar
+function keysFrom(start, n) { return Array.from({ length: n }, (_, i) => shiftKey(start, i)); }
+function keysBetween(a, b) { const out = []; for (let k = a; k <= b; k = shiftKey(k, 1)) out.push(k); return out; }
+// average minutes over the logged nights among these days
+function avgSleep(keys) {
+  const v = keys.map(sleepEntry).filter(Boolean).map(sleepMinutes);
+  return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+}
+function sleepMD(k) { const d = keyToDate(k); return `${MO[d.getMonth()]} ${d.getDate()}`; }
+function sleepSpan(a, b) {
+  const A = keyToDate(a), B = keyToDate(b);
+  if (A.getFullYear() !== B.getFullYear()) return `${sleepMD(a)}, ${A.getFullYear()} – ${sleepMD(b)}, ${B.getFullYear()}`;
+  if (A.getMonth() === B.getMonth()) return `${sleepMD(a)} – ${B.getDate()}, ${B.getFullYear()}`;
+  return `${sleepMD(a)} – ${sleepMD(b)}, ${B.getFullYear()}`;
+}
+function hourLabel(minFromMidnight) {
+  const h = ((Math.floor(minFromMidnight / 60) % 24) + 24) % 24;
+  return new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+}
+
+// one night split into the hours it covers, on a 24-hour window around it
+function dayBars(k) {
+  const e = sleepEntry(k);
+  const wake = e ? toMin(e.wake) : 0, bed = e ? wake - sleepMinutes(e) : 0;   // minutes from the wake-up day's midnight
+  let start = -6 * 60;                                       // 6 PM the evening before
+  if (e && bed < start) start = Math.floor(bed / 60) * 60;
+  if (e && wake > start + 1440) start = Math.ceil(wake / 60) * 60 - 1440;
+  return Array.from({ length: 24 }, (_, i) => {
+    const hs = start + i * 60, he = hs + 60;
+    const v = e ? Math.max(0, Math.min(he, wake) - Math.max(hs, bed)) : 0;
+    return {
+      key: 'h' + i, value: v || null, cls: 'good',
+      x: (((hs / 60) % 6) + 6) % 6 === 0 ? hourLabel(hs) : '',
+      text: v ? `${v} min` : 'Awake', title: `${hourLabel(hs)} – ${hourLabel(he)}`,
+    };
+  });
+}
+
+// everything the chart needs for the current range and period
+function sleepPeriod() {
+  const today = todayKey();
+  if (sRange === 'D') {
+    const e = sleepEntry(sDate), d = keyToDate(sDate);
+    const date = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    return {
+      label: 'Asleep', value: e ? sleepMinutes(e) : null, empty: 'Not logged',
+      sub: e ? `${date} · ${fmtTimeOfDay(e.bed)} – ${fmtTimeOfDay(e.wake)}` : date,
+      bars: dayBars(sDate), top: 60, step: 30, unit: 'm', canNext: sDate < today, hourly: true,
+    };
+  }
+  const dayBar = (k, x) => {
+    const e = sleepEntry(k), v = e ? sleepMinutes(e) : null;
+    return { key: k, day: true, value: v, cls: v != null ? sleepCls(v) : '', x, future: k > today,
+      text: v != null ? fmtSleep(v) : 'Not logged', title: fmtDay(k, today) };
+  };
+  let bars, keys, sub, next;
+  if (sRange === 'W') {
+    const s = weekStart(sAnchor);
+    keys = keysFrom(s, 7);
+    bars = keys.map(k => dayBar(k, WD[keyToDate(k).getDay()].charAt(0)));
+    sub = sleepSpan(keys[0], keys[6]);
+    next = shiftKey(s, 7);
+  } else if (sRange === 'M') {
+    const s = monthStart(sAnchor);
+    next = addMonths(s, 1);
+    keys = keysBetween(s, shiftKey(next, -1));
+    bars = keys.map((k, i) => dayBar(k, i % 7 === 0 ? String(i + 1) : ''));
+    const d = keyToDate(s);
+    sub = `${MONTH_LONG[d.getMonth()]} ${d.getFullYear()}`;
+  } else if (sRange === '6M') {
+    const s = addMonths(monthStart(sAnchor), -5);
+    next = addMonths(s, 6);
+    const end = shiftKey(next, -1);
+    keys = keysBetween(s, end);
+    bars = [];
+    for (let w = weekStart(s); w <= end; w = shiftKey(w, 7)) {
+      const days = keysFrom(w, 7).filter(k => k >= s && k <= end);
+      const v = avgSleep(days);
+      const first = days.find(k => k.endsWith('-01'));
+      bars.push({ key: w, value: v, cls: v != null ? sleepCls(v) : '', future: days[0] > today,
+        x: first ? MO[keyToDate(first).getMonth()] : '',
+        text: v != null ? fmtSleep(v) : 'No data', title: `Week of ${sleepMD(w)}` });
+    }
+    const S = keyToDate(s), E = keyToDate(end);   // "Jun – Nov 2026"
+    sub = S.getFullYear() === E.getFullYear()
+      ? `${MO[S.getMonth()]} – ${MO[E.getMonth()]} ${E.getFullYear()}`
+      : `${MO[S.getMonth()]} ${S.getFullYear()} – ${MO[E.getMonth()]} ${E.getFullYear()}`;
+  } else {
+    const y = sAnchor.slice(0, 4);
+    const s = `${y}-01-01`;
+    next = `${Number(y) + 1}-01-01`;
+    keys = keysBetween(s, shiftKey(next, -1));
+    bars = MONTH_LONG.map((name, m) => {
+      const ms = `${y}-${pad2(m + 1)}-01`;
+      const v = avgSleep(keysBetween(ms, shiftKey(addMonths(ms, 1), -1)));
+      return { key: ms, value: v, cls: v != null ? sleepCls(v) : '', future: ms > today, x: name.charAt(0),
+        text: v != null ? fmtSleep(v) : 'No data', title: `${name} ${y}` };
+    });
+    sub = y;
+  }
+  const maxV = Math.max(0, ...bars.map(b => b.value || 0));
+  const top = Math.max(12, Math.ceil(maxV / 60 / 4) * 4) * 60;
+  return {
+    label: sRange === 'W' || sRange === 'M' ? 'Average' : 'Daily average',
+    value: avgSleep(keys.filter(k => k <= today)), empty: 'No data', sub,
+    bars, top, step: top / 3, unit: 'h', canNext: next <= today, avgLine: true,
+  };
+}
+
+function shiftSleepPeriod(dir) {
+  sPick = null;
+  if (sRange === 'D') { sDate = shiftKey(sDate, dir); sAnchor = sDate; renderSleep(); return; }
+  if (sRange === 'W') sAnchor = shiftKey(sAnchor, 7 * dir);
+  else if (sRange === 'M') sAnchor = addMonths(sAnchor, dir);
+  else if (sRange === '6M') sAnchor = addMonths(sAnchor, 6 * dir);
+  else sAnchor = addMonths(sAnchor, 12 * dir);
+  renderSleepChart();
+}
+
+// "7h 12m" with the units drawn smaller
+function bigDur(node, min) {
+  node.textContent = '';
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h || !m) node.append(String(h), el('small', null, 'h'));
+  if (m) node.append((h ? ' ' : '') + m, el('small', null, 'm'));
+}
+
 // ---------------------------------------------------------------- page
 function renderSleep() {
   loadSleepEditor(sDate);
   const today = todayKey();
-
-  // averages
-  const avgOver = n => {
-    const v = [];
-    for (let i = 0; i < n; i++) { const e = sleepEntry(shiftKey(today, -i)); if (e) v.push(sleepMinutes(e)); }
-    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
-  };
+  const avgOver = n => avgSleep(Array.from({ length: n }, (_, i) => shiftKey(today, -i)));
   const a7 = avgOver(7), a30 = avgOver(30);
   $('sleepSub').textContent = a7 != null
     ? `Average ${fmtSleep(a7)} over the last 7 nights` + (a30 != null && a30 !== a7 ? ` · ${fmtSleep(a30)} over 30` : '')
     : 'Log last night to get started';
+  renderSleepChart();
+}
 
-  // last 14 nights as bars
-  const chart = $('sleepChart');
-  chart.textContent = '';
-  const maxMin = 11 * 60;
-  for (let i = 13; i >= 0; i--) {
-    const k = shiftKey(today, -i);
-    const e = sleepEntry(k);
-    const min = sleepMinutes(e);
-    const col = el('button', 'sc-col' + (k === sDate ? ' sel' : ''));
-    col.type = 'button';
-    const bar = el('i', 'sc-bar ' + (e ? sleepCls(min) : 'none'));
-    if (e) bar.style.height = Math.max(4, Math.min(100, min / maxMin * 100)) + '%';
-    const d = keyToDate(k);
-    col.append(el('span', 'sc-val', e ? fmtSleepShort(min) : ''), el('span', 'sc-track', null), el('span', 'sc-day', i === 0 ? 'Today' : WD[d.getDay()].charAt(0) + ' ' + d.getDate()));
-    col.querySelector('.sc-track').append(bar);
-    col.setAttribute('aria-label', `${fmtDay(k, today)}: ${e ? fmtSleep(min) + ' of sleep' : 'not logged'}`);
-    col.addEventListener('click', () => { sDate = k; renderSleep(); });
-    chart.append(col);
+function renderSleepChart() {
+  if (!sAnchor) sAnchor = sDate;
+  if (sRange === 'D') sAnchor = sDate;
+  document.querySelectorAll('#sRange button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === sRange)));
+  const P = sleepPeriod();
+  const picked = P.bars.find(b => b.key === sPick);
+
+  // header: the period's average, or the bar you tapped
+  $('sStatLabel').textContent = picked && (picked.day || P.hourly) ? 'Asleep' : P.label;
+  const val = $('sStatVal');
+  if (picked) {
+    if (picked.value && !P.hourly) bigDur(val, picked.value); else val.textContent = picked.text;
+    $('sStatSub').textContent = picked.title;
   }
+  else {
+    if (P.value != null) bigDur(val, P.value); else val.textContent = P.empty;
+    $('sStatSub').textContent = P.sub;
+  }
+  $('sNext').disabled = !P.canNext;
 
-  // recent nights
-  const list = $('sleepList');
-  list.textContent = '';
-  const keys = Object.keys(sleepLog.entries).sort().reverse().slice(0, 30);
-  $('sleepEmpty').hidden = keys.length > 0;
-  keys.forEach(k => {
-    const e = sleepEntry(k);
-    const min = sleepMinutes(e);
-    const row = el('button', 's-row' + (k === sDate ? ' sel' : ''));
-    row.type = 'button';
-    row.append(
-      el('b', null, fmtDay(k, today)),
-      el('span', 's-times', `${fmtTimeOfDay(e.bed)} – ${fmtTimeOfDay(e.wake)}`),
-      el('span', 's-q', e.quality ? QUALITY_WORD[e.quality] : ''),
-      el('span', 's-badge ' + sleepCls(min), fmtSleep(min)),
-    );
-    row.addEventListener('click', () => { sDate = k; renderSleep(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-    list.append(row);
+  // plot
+  const plot = $('sPlot');
+  plot.textContent = '';
+  const area = el('div', 'sp-area'), cols = el('div', 'sp-cols' + (picked ? ' picking' : '')), xs = el('div', 'sp-x');
+  const tmpl = `repeat(${P.bars.length}, minmax(0, 1fr))`;
+  cols.style.gridTemplateColumns = xs.style.gridTemplateColumns = tmpl;
+  for (let v = 0; v <= P.top; v += P.step) {
+    const g = el('div', 'sp-grid');
+    g.style.bottom = (v / P.top * 100) + '%';
+    g.append(el('span', null, P.unit === 'h' ? `${v / 60}h` : `${v}m`));
+    area.append(g);
+  }
+  if (P.avgLine && P.value != null) {
+    const a = el('div', 'sp-avg');
+    a.style.bottom = (P.value / P.top * 100) + '%';
+    a.title = `Average ${fmtSleep(P.value)}`;
+    area.append(a);
+  }
+  P.bars.forEach(b => {
+    const col = el('button', 'sp-col' + (b.key === sPick ? ' sel' : ''));
+    col.type = 'button';
+    col.disabled = !!b.future;
+    if (b.value) {
+      const bar = el('i', 'sp-bar ' + b.cls);
+      bar.style.height = Math.min(100, b.value / P.top * 100) + '%';
+      col.append(bar);
+    }
+    col.setAttribute('aria-label', `${b.title}: ${b.text}`);
+    col.addEventListener('click', () => {
+      sPick = sPick === b.key ? null : b.key;
+      if (b.day) { sDate = b.key; renderSleep(); } else renderSleepChart();
+    });
+    cols.append(col);
+    xs.append(el('span', null, b.x));
   });
+  area.append(cols);
+  plot.append(area, xs);
 }
 
 // from the Calendar's day panel
 function openSleep(k) {
   sDate = k;
+  sAnchor = k;
+  sPick = null;
   showTab('sleep');
   $('sBed').focus();
 }
 
 // ---------------------------------------------------------------- controls
-QUALITY_WORD.slice(1).forEach((w, i) => {
-  const b = el('button', null, w);
+S_RANGES.forEach(([r, name]) => {
+  const b = el('button', null, r);
   b.type = 'button';
-  b.dataset.q = String(i + 1);
-  b.addEventListener('click', () => { sQuality = sQuality === i + 1 ? null : i + 1; paintSleepEditor(); });
-  $('sQuality').append(b);
+  b.dataset.r = r;
+  b.setAttribute('aria-label', name);
+  b.addEventListener('click', () => { sRange = r; sAnchor = sDate; sPick = null; renderSleepChart(); });
+  $('sRange').append(b);
 });
+$('sPrev').addEventListener('click', () => shiftSleepPeriod(-1));
+$('sNext').addEventListener('click', () => shiftSleepPeriod(1));
 $('sBed').addEventListener('input', paintSleepEditor);
 $('sWake').addEventListener('input', paintSleepEditor);
-$('sDate').addEventListener('change', () => { if ($('sDate').value) { sDate = $('sDate').value; renderSleep(); } });
+$('sDate').addEventListener('change', () => {
+  if ($('sDate').value) { sDate = $('sDate').value; sAnchor = sDate; sPick = null; renderSleep(); }
+});
 $('sleepForm').addEventListener('submit', e => { e.preventDefault(); saveSleepEntry(); });
 $('sDelete').addEventListener('click', deleteSleepEntry);
