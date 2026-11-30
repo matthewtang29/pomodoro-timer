@@ -1,11 +1,11 @@
 # Global hotkeys for Pomegranate (Windows), working even when the app is minimised, closed or
 # behind other windows:
-#   Ctrl+Space  a small "Add a task" window at the top centre of the screen (Ctrl+Space again
-#               or Esc hides it)
-#   Ctrl+0      a small timer that stays on top of every window, top right (Ctrl+0 again or Esc
-#               hides it). It shows the session running in the app, or lets you start one.
-#               While it's meant to be up it can't be minimised or hidden behind other windows:
-#               it's put back within a second. Drag it by its title bar; it stays where you put it.
+#   Ctrl+Space  a small "Add a task" window at the top centre of the screen
+#   Ctrl+0      a small timer, top right. It shows the session running in the app, or lets
+#               you start one. Drag it by its title bar; it stays where you put it.
+# Both stay on top of every window until you press their hotkey again or Esc: while one is
+# meant to be up it can't be minimised or hidden behind other windows (it's put back within
+# a second).
 # Neither window can be resized or maximised: it snaps back to its own size.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
@@ -146,7 +146,7 @@ def keep_on_top(hwnd):
 
 
 def bring_forward(hwnd):
-    user32.ShowWindow(hwnd, SW_SHOW)
+    user32.ShowWindow(hwnd, 9 if user32.IsIconic(hwnd) else SW_SHOW)   # SW_RESTORE if minimised
     # Windows only lets the app you're using take focus; borrow it from that app's thread
     fg = user32.GetForegroundWindow()
     me = kernel32.GetCurrentThreadId()
@@ -247,7 +247,7 @@ user32.SetWinEventHook.restype = wintypes.HANDLE
 EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE = 0x8000, 0x8002, 0x800C
 EVENT_OBJECT_LOCATIONCHANGE = 0x800B
 launch = {'until': 0.0, 'monitor': None, 'kind': 'add', 'hidden': {}}
-timer_up = {'on': False}   # the timer is meant to be showing (Ctrl+0), so put it back if it goes
+up = {kind: False for kind in WINDOWS}   # meant to be showing, so put it back if it goes
 
 
 def set_invisible(hwnd):
@@ -272,8 +272,7 @@ def on_win_event(hook, event, hwnd, id_object, id_child, thread, ms):
         title = title_of(hwnd)
         kind = kind_of_title(title)
         if kind and title == WINDOWS[kind]['title'] + ' (hide)' and user32.IsWindowVisible(hwnd):
-            if kind == 'timer':
-                timer_up['on'] = False
+            up[kind] = False
             user32.ShowWindow(hwnd, SW_HIDE)
         elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (open)':
             open_app()
@@ -305,12 +304,12 @@ opening = threading.Lock()   # one window opening at a time (they share the laun
 
 
 def show_window(hwnd, kind):
+    up[kind] = True
+    keep_on_top(hwnd)
     if kind == 'timer':
-        timer_up['on'] = True
-        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)   # on top, without taking the keyboard from you
-        keep_on_top(hwnd)
+        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)   # without taking the keyboard from you
     else:
-        bring_forward(hwnd)
+        bring_forward(hwnd)   # ready to type in
 
 
 def launch_window(cfg, kind, show):
@@ -376,43 +375,31 @@ def open_app():
 # ------------------------------------------------------------------ the hotkeys
 def on_hotkey(cfg, kind):
     hwnd = find_window(kind)
-    if kind == 'timer':
-        if not hwnd:
-            open_window(cfg, kind, show=True)
-        elif user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
-            timer_up['on'] = False
-            user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
-        else:
-            if not user32.MonitorFromWindow(hwnd, 0):   # off every screen (a monitor was unplugged)
-                place(hwnd, mouse_monitor(), kind)
-            show_window(hwnd, kind)
-        return
     if not hwnd:
         open_window(cfg, kind, show=True)
-    elif user32.IsWindowVisible(hwnd) and user32.GetForegroundWindow() == hwnd:
+    elif user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+        up[kind] = False
         user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
     else:
-        place(hwnd, mouse_monitor(), kind)
-        bring_forward(hwnd)
+        if kind == 'add' or not user32.MonitorFromWindow(hwnd, 0):   # add: where the mouse is;
+            place(hwnd, mouse_monitor(), kind)                          # timer: only if off-screen
+        show_window(hwnd, kind)
 
 
-def check_timer():
-    """Every second: keep both windows at their size, and while the timer is meant to be up,
-    undo minimising, Show desktop (Win+D) or anything else that hid it, and keep it on top."""
+def check_windows():
+    """Every second: keep both windows at their size, and while one is meant to be up, undo
+    minimising, Show desktop (Win+D) or anything else that hid it, and keep it on top."""
     for kind in WINDOWS:
         hwnd = find_window(kind)
-        if hwnd:
-            lock_size(hwnd)
-            hold_size(hwnd, kind)
-    if not timer_up['on']:
-        return
-    hwnd = find_window('timer')
-    if not hwnd:   # closed with its X: it reopens on the next Ctrl+0
-        timer_up['on'] = False
-        return
-    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
-    keep_on_top(hwnd)
+        if not hwnd:   # closed with its X: it reopens on the next press
+            up[kind] = False
+            continue
+        lock_size(hwnd)
+        hold_size(hwnd, kind)
+        if up[kind]:
+            if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+            keep_on_top(hwnd)
 
 
 def pump(seconds):
@@ -456,13 +443,13 @@ def main():
         if not find_window(kind):
             open_window(cfg, kind, show=False)
 
-    user32.SetTimer(None, 0, 1000, None)   # check_timer once a second
+    user32.SetTimer(None, 0, 1000, None)   # check_windows once a second
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
             on_hotkey(cfg, HOTKEYS[msg.wParam][0])
         elif msg.message == WM_TIMER:
-            check_timer()
+            check_windows()
         user32.DispatchMessageW(ctypes.byref(msg))
     for hid in HOTKEYS:
         user32.UnregisterHotKey(None, hid)

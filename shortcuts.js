@@ -113,7 +113,12 @@ async function popupAdd(fields) {
   else { addTaskToStorage(fields); ok = true; }
   popupBusy = false;
   if (!ok) { toast("Pomegranate didn't answer. Try again, or add it in the app."); return; }
-  closePopup();
+  if (!POPUP_KEEP) { closePopup(); return; }
+  // the hotkey keeps this window up until Esc or Ctrl+Space, so get ready for the next one
+  $('qaDialogInput').value = '';   // the Project box stays, for adding a few to one project
+  quickAddPreview();
+  toast(`Added “${fields.title}”`);
+  $('qaDialogInput').focus();
 }
 
 function resetPopup() {
