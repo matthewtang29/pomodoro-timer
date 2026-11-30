@@ -369,7 +369,7 @@ function render() {
   } else {
     secs = s.focus * 60; total = secs;
   }
-  $('time').textContent = st === 'GETREADY' ? String(secs) : fmtClock(secs);
+  setSegClock($('time'), st === 'GETREADY' ? String(secs) : fmtClock(secs));
   // Animate smoothly within a phase, but jump when the phase changes
   if (st !== lastRingState) {
     ring.style.transition = 'none';
@@ -410,6 +410,51 @@ function render() {
 function fmtClock(secs) {
   const m = Math.floor(secs / 60), s = secs % 60;
   return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+// ---------------------------------------------------------------- alarm-clock digits
+// The time is drawn as seven-segment digits (like a bedside alarm clock), with the unlit
+// segments faintly visible. Screen readers get the plain text from aria-label.
+const SEG = (() => {
+  const W = 30, H = 54, T = 5.5, h = T / 2, g = 1.2;
+  const hor = (cy, x1, x2) => `${x1},${cy} ${x1 + h},${cy - h} ${x2 - h},${cy - h} ${x2},${cy} ${x2 - h},${cy + h} ${x1 + h},${cy + h}`;
+  const ver = (cx, y1, y2) => `${cx},${y1} ${cx + h},${y1 + h} ${cx + h},${y2 - h} ${cx},${y2} ${cx - h},${y2 - h} ${cx - h},${y1 + h}`;
+  const shapes = {
+    a: hor(h, h + g, W - h - g), g: hor(H / 2, h + g, W - h - g), d: hor(H - h, h + g, W - h - g),
+    f: ver(h, h + g, H / 2 - g), b: ver(W - h, h + g, H / 2 - g),
+    e: ver(h, H / 2 + g, H - h - g), c: ver(W - h, H / 2 + g, H - h - g),
+  };
+  const DIGITS = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'];
+  return { W, H, T, shapes, DIGITS };
+})();
+
+function segClockSvg(text) {
+  const { W, H, T, shapes, DIGITS } = SEG;
+  const GAP = 7, COLON = 12;
+  let x = 0, parts = '';
+  for (const ch of text) {
+    if (ch === ':') {
+      const cx = x + COLON / 2 - GAP / 2;
+      parts += `<rect class="on" x="${cx - T / 2}" y="${H * .3 - T / 2}" width="${T}" height="${T}"/>` +
+               `<rect class="on" x="${cx - T / 2}" y="${H * .7 - T / 2}" width="${T}" height="${T}"/>`;
+      x += COLON;
+      continue;
+    }
+    const lit = DIGITS[+ch] || '';
+    parts += `<g transform="translate(${x} 0)">` +
+      Object.entries(shapes).map(([k, p]) => `<polygon class="${lit.includes(k) ? 'on' : 'off'}" points="${p}"/>`).join('') + '</g>';
+    x += W + GAP;
+  }
+  const w = Math.max(1, x - GAP) + 6;   // + room for the slant
+  return `<svg viewBox="-3 0 ${w} ${H}" aria-hidden="true"><g transform="skewX(-6) translate(${H * .105} 0)">${parts}</g></svg>`;
+}
+
+// Show text ("24:58", or "5" while getting ready) on el as alarm-clock digits
+function setSegClock(el, text) {
+  if (el.dataset.clock === text) return;
+  el.dataset.clock = text;
+  el.setAttribute('aria-label', text);
+  el.innerHTML = segClockSvg(text);
 }
 function fmtDuration(mins) {
   const h = Math.floor(mins / 60), m = mins % 60;

@@ -110,6 +110,7 @@ const SingleWindow = (() => {
       if (!lock) { handOff(); return; }   // another window has it
       if (channel) channel.onmessage = e => onLaunch(e.data);
       handleLaunchAction();
+      runPendingTimerCommand();   // a Start pressed in the Ctrl+0 mini timer before this window opened
       return forever();   // keep the lock until this window closes
     }).catch(() => showBlocked('Pomegranate is now open in another window.'));   // taken over by another window
   }
@@ -120,6 +121,10 @@ const SingleWindow = (() => {
       const t = addTask(msg.fields);
       channel.postMessage({ type: 'task-added', ref: msg.ref });
       toast(`Added “${t.title}” · ${fmtDue(t.due)}`, 'View', () => showTab('tasks'));
+      return;
+    }
+    if (msg && msg.type === 'timer-cmd') {   // a button in the Ctrl+0 mini timer (minitimer.js)
+      if (runTimerCommand(msg.cmd)) channel.postMessage({ type: 'timer-done', ref: msg.ref });
       return;
     }
     if (!msg || msg.type !== 'launch') return;
@@ -169,6 +174,9 @@ const SingleWindow = (() => {
 if (IS_POPUP) {
   // the Ctrl+Space window: just the quick-add box, no timer, sync or one-window check
   startPopup();
+} else if (IS_TIMER_POPUP) {
+  // the Ctrl+0 window: shows the app window's timer and sends it button presses
+  MiniTimer.init();
 } else {
   if (!('serial' in navigator)) {
     $('unsupported').hidden = false;

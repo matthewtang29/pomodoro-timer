@@ -1,8 +1,13 @@
-# Global Ctrl+Space for Pomegranate (Windows): shows a small "Add a task" window at the top
-# centre of the screen, even when the app is minimised, closed or behind other windows.
-# Press Ctrl+Space again (or Esc) to hide it.
+# Global hotkeys for Pomegranate (Windows), working even when the app is minimised, closed or
+# behind other windows:
+#   Ctrl+Space  a small "Add a task" window at the top centre of the screen (Ctrl+Space again
+#               or Esc hides it)
+#   Ctrl+0      a small timer that stays on top of every window, top right (Ctrl+0 again or Esc
+#               hides it). It shows the session running in the app, or lets you start one.
+#               While it's meant to be up it can't be minimised or hidden behind other windows:
+#               it's put back within a second. Drag it by its title bar; it stays where you put it.
 #
-# The window is opened once, hidden, when this starts, and after that only shown and hidden,
+# Each window is opened once, hidden, when this starts, and after that only shown and hidden,
 # so it appears instantly. (Opening a fresh Chrome window each time flashed it at Chrome's
 # usual big size first: Chrome can't remember the small size for a site name with dots.)
 #
@@ -11,9 +16,10 @@
 #   { "browser": "C:\\...\\chrome.exe", "profile": "Default", "url": "https://.../?popup=add" }
 # The window is the app's own ./?popup=add page in a browser app window (same browser
 # profile as the installed app, so it sees the same tasks and hands new ones to the open
-# app window, see shortcuts.js).
+# app window, see shortcuts.js). The timer is ./?popup=timer (minitimer.js); with no app
+# window open, its Start asks this to open the app, minimised, to run the session.
 #
-# Run it with --test to show the window once without registering the hotkey.
+# Run it with --test (or --test-timer) to show a window once without registering the hotkeys.
 
 import ctypes
 import json
@@ -27,15 +33,21 @@ from ctypes import wintypes
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 
-TITLE = 'Add a task · Pomegranate'   # set by index.html for ./?popup=add
-WIDTH, HEIGHT = 600, 220             # window size in 100%-scale pixels (title bar included)
-TOP_GAP = 16
+# the two windows: title (set by index.html), size in 100%-scale pixels (title bar included)
+WINDOWS = {
+    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (600, 220), 'corner': 'top'},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (340, 170), 'corner': 'topright'},
+}
+POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
+GAP = 16
 
 MOD_CONTROL, MOD_NOREPEAT = 0x0002, 0x4000
-VK_SPACE = 0x20
-WM_HOTKEY = 0x0312
-SW_HIDE, SW_SHOW = 0, 5
-HOTKEY_ID = 1
+VK_SPACE, VK_0, VK_NUMPAD0 = 0x20, 0x30, 0x60
+WM_HOTKEY, WM_TIMER = 0x0312, 0x0113
+SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOW, SW_SHOWMINNOACTIVE = 0, 4, 5, 7
+HOTKEYS = {1: ('add', VK_SPACE), 2: ('timer', VK_0), 3: ('timer', VK_NUMPAD0)}
+HWND_TOPMOST = wintypes.HWND(-1)
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
 
 H = wintypes.HANDLE
 user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
@@ -43,11 +55,14 @@ user32.MonitorFromPoint.restype = H
 user32.GetMonitorInfoW.argtypes = [H, ctypes.c_void_p]
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetParent.restype = wintypes.HWND
+user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+user32.MonitorFromWindow.restype = H
 for fn, args in {
     'ShowWindow': [wintypes.HWND, ctypes.c_int],
     'BringWindowToTop': [wintypes.HWND],
     'SetForegroundWindow': [wintypes.HWND],
     'IsWindowVisible': [wintypes.HWND],
+    'IsIconic': [wintypes.HWND],
     'GetWindowTextLengthW': [wintypes.HWND],
     'GetWindowTextW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
     'GetClassNameW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
@@ -77,8 +92,12 @@ def load_config():
     except Exception:
         message("Couldn't read quickadd-hotkey.json. Run hotkeys\\install-hotkeys.ps1 again.")
         sys.exit(1)
-    cfg['url'] += ('&' if '?' in cfg['url'] else '?') + 'keep=1'   # the page hides instead of closing
+    cfg['base'] = cfg['url'].split('?')[0]   # the app's address (the file has ./?popup=add)
     return cfg
+
+
+def popup_url(cfg, kind):
+    return f"{cfg['base']}?popup={WINDOWS[kind]['popup']}&keep=1"   # keep: the page hides instead of closing
 
 
 # ------------------------------------------------------------------ finding the window
@@ -98,18 +117,30 @@ def title_of(hwnd):
     return buf.value
 
 
-def find_window():
-    """The Add a task window, shown or hidden."""
+def chrome_windows():
     found = []
 
     def check(hwnd, _):
-        if class_of(hwnd) == 'Chrome_WidgetWin_1' and title_of(hwnd).startswith(TITLE):
+        if class_of(hwnd) == 'Chrome_WidgetWin_1' and not user32.GetParent(hwnd):
             found.append(hwnd)
-            return False
         return True
 
     user32.EnumWindows(EnumProc(check), 0)
-    return found[0] if found else None
+    return found
+
+
+def find_window(kind):
+    """The Add a task or timer window, shown or hidden."""
+    title = WINDOWS[kind]['title']
+    return next((h for h in chrome_windows() if title_of(h).startswith(title)), None)
+
+
+def kind_of_title(title):
+    return next((k for k, w in WINDOWS.items() if title.startswith(w['title'])), None)
+
+
+def keep_on_top(hwnd):
+    user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
 
 
 def bring_forward(hwnd):
@@ -135,8 +166,8 @@ class MONITORINFO(ctypes.Structure):
     _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', RECT), ('rcWork', RECT), ('dwFlags', wintypes.DWORD)]
 
 
-def place(hwnd, monitor):
-    """Top centre of the screen the mouse is on."""
+def place(hwnd, monitor, kind):
+    """Top centre (or top right) of the screen the mouse is on."""
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
@@ -147,9 +178,13 @@ def place(hwnd, monitor):
     except Exception:
         pass
     scale = dpi_x.value / 96
-    w, h = round(WIDTH * scale), round(HEIGHT * scale)
-    x = work.left + (work.right - work.left - w) // 2
-    y = work.top + round(TOP_GAP * scale)
+    width, height = WINDOWS[kind]['size']
+    w, h = round(width * scale), round(height * scale)
+    if WINDOWS[kind]['corner'] == 'topright':
+        x = work.right - w - round(GAP * scale)
+    else:
+        x = work.left + (work.right - work.left - w) // 2
+    y = work.top + round(GAP * scale)
     user32.SetWindowPos(hwnd, None, x, y, w, h, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
 
 
@@ -164,6 +199,7 @@ def mouse_monitor():
 #   so each new Chrome window is made see-through the moment it appears, until it's ours and
 #   in place (or hidden).
 # - The page asks to be hidden by adding " (hide)" to its title (after adding a task, or Esc).
+# - The timer asks for the app to be opened by adding " (open)" (Start with no app window open).
 WinEventProc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
                                   wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
 user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, WinEventProc,
@@ -171,7 +207,8 @@ user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMOD
 user32.SetWinEventHook.restype = wintypes.HANDLE
 EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE = 0x8000, 0x8002, 0x800C
 GWL_STYLE, GWL_EXSTYLE, WS_CAPTION, WS_EX_LAYERED, LWA_ALPHA = -16, -20, 0x00C00000, 0x00080000, 0x2
-launch = {'until': 0.0, 'monitor': None, 'hidden': {}}
+launch = {'until': 0.0, 'monitor': None, 'kind': 'add', 'hidden': {}}
+timer_up = {'on': False}   # the timer is meant to be showing (Ctrl+0), so put it back if it goes
 
 
 def set_invisible(hwnd):
@@ -193,14 +230,20 @@ def on_win_event(hook, event, hwnd, id_object, id_child, thread, ms):
     if id_object != 0 or not hwnd or class_of(hwnd) != 'Chrome_WidgetWin_1':
         return
     if event == EVENT_OBJECT_NAMECHANGE:
-        if title_of(hwnd) == TITLE + ' (hide)' and user32.IsWindowVisible(hwnd):
+        title = title_of(hwnd)
+        kind = kind_of_title(title)
+        if kind and title == WINDOWS[kind]['title'] + ' (hide)' and user32.IsWindowVisible(hwnd):
+            if kind == 'timer':
+                timer_up['on'] = False
             user32.ShowWindow(hwnd, SW_HIDE)
+        elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (open)':
+            open_app()
         return
     if time.monotonic() > launch['until'] or user32.GetParent(hwnd):
         return
     if user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION:   # menus and tooltips have no title bar
         set_invisible(hwnd)
-        place(hwnd, launch['monitor'])
+        place(hwnd, launch['monitor'], launch['kind'])
 
 
 win_event_proc = WinEventProc(on_win_event)   # kept so it isn't garbage collected
@@ -212,41 +255,114 @@ def watch_windows():
     user32.SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, None, win_event_proc, 0, 0, 0)
 
 
-# ------------------------------------------------------------------ the hotkey
-def open_window(cfg, show):
-    monitor = mouse_monitor()
-    launch.update(until=time.monotonic() + 10, monitor=monitor)
-    subprocess.Popen([cfg['browser'], f"--profile-directory={cfg['profile']}", f"--app={cfg['url']}"],
-                     creationflags=0x08000000)   # CREATE_NO_WINDOW
+# ------------------------------------------------------------------ opening windows
+CONFIG_CACHE = {}
+opening = threading.Lock()   # one window opening at a time (they share the launch state)
 
-    def wait():
+
+def show_window(hwnd, kind):
+    if kind == 'timer':
+        timer_up['on'] = True
+        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)   # on top, without taking the keyboard from you
+        keep_on_top(hwnd)
+    else:
+        bring_forward(hwnd)
+
+
+def launch_window(cfg, kind, show):
+    """Open a window and wait for it (run on a thread)."""
+    with opening:
+        if find_window(kind):
+            return
+        monitor = mouse_monitor()
+        launch.update(until=time.monotonic() + 10, monitor=monitor, kind=kind)
+        subprocess.Popen([cfg['browser'], f"--profile-directory={cfg['profile']}", f"--app={popup_url(cfg, kind)}"],
+                         creationflags=0x08000000)   # CREATE_NO_WINDOW
         for _ in range(200):   # up to 10 s for the page to load
-            hwnd = find_window()
+            hwnd = find_window(kind)
             if hwnd:
-                place(hwnd, monitor)
+                place(hwnd, monitor, kind)
                 time.sleep(0.15)   # let the page draw at its new size
+                if kind == 'timer':
+                    keep_on_top(hwnd)
                 if not show:
                     user32.ShowWindow(hwnd, SW_HIDE)
                 set_visible(hwnd)
                 if show:
-                    bring_forward(hwnd)
+                    show_window(hwnd, kind)
                 break
             time.sleep(0.05)
         launch['until'] = 0
         for h in list(launch['hidden']):   # windows that turned out not to be ours
             set_visible(h)
+
+
+def open_window(cfg, kind, show):
+    threading.Thread(target=launch_window, args=(cfg, kind, show), daemon=True).start()
+
+
+def app_windows():
+    """Pomegranate app windows (not the two small ones)."""
+    return {h for h in chrome_windows()
+            if 'Pomegranate' in title_of(h) and not title_of(h).startswith(POPUP_TITLES)}
+
+
+def open_app():
+    """The timer's Start was pressed with no app window open: open the app, minimised."""
+    if time.monotonic() - CONFIG_CACHE.get('opened', -99) < 10:   # the title can change twice
+        return
+    CONFIG_CACHE['opened'] = time.monotonic()
+    cfg = CONFIG_CACHE['cfg']
+    before = app_windows()
+    subprocess.Popen([cfg['browser'], f"--profile-directory={cfg['profile']}", f"--app={cfg['base']}"],
+                     creationflags=0x08000000)
+
+    def wait():
+        for _ in range(300):   # up to 15 s
+            new = app_windows() - before
+            if new:
+                for h in new:
+                    user32.ShowWindow(h, SW_SHOWMINNOACTIVE)
+                return
+            time.sleep(0.05)
     threading.Thread(target=wait, daemon=True).start()
 
 
-def on_hotkey(cfg):
-    hwnd = find_window()
+# ------------------------------------------------------------------ the hotkeys
+def on_hotkey(cfg, kind):
+    hwnd = find_window(kind)
+    if kind == 'timer':
+        if not hwnd:
+            open_window(cfg, kind, show=True)
+        elif user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+            timer_up['on'] = False
+            user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
+        else:
+            if not user32.MonitorFromWindow(hwnd, 0):   # off every screen (a monitor was unplugged)
+                place(hwnd, mouse_monitor(), kind)
+            show_window(hwnd, kind)
+        return
     if not hwnd:
-        open_window(cfg, show=True)
+        open_window(cfg, kind, show=True)
     elif user32.IsWindowVisible(hwnd) and user32.GetForegroundWindow() == hwnd:
         user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
     else:
-        place(hwnd, mouse_monitor())
+        place(hwnd, mouse_monitor(), kind)
         bring_forward(hwnd)
+
+
+def check_timer():
+    """Every second: while the timer is meant to be up, undo minimising, Show desktop (Win+D)
+    or anything else that hid it, and keep it above other windows."""
+    if not timer_up['on']:
+        return
+    hwnd = find_window('timer')
+    if not hwnd:   # closed with its X: it reopens on the next Ctrl+0
+        timer_up['on'] = False
+        return
+    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+    keep_on_top(hwnd)
 
 
 def pump(seconds):
@@ -264,10 +380,11 @@ def main():
     except Exception:
         pass
     cfg = load_config()
+    CONFIG_CACHE['cfg'] = cfg
     watch_windows()
 
-    if '--test' in sys.argv:
-        on_hotkey(cfg)
+    if '--test' in sys.argv or '--test-timer' in sys.argv:
+        on_hotkey(cfg, 'timer' if '--test-timer' in sys.argv else 'add')
         pump(8)
         return
 
@@ -276,19 +393,29 @@ def main():
     if ctypes.get_last_error() == 183:   # ERROR_ALREADY_EXISTS
         return
 
-    if not user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
-        message('Ctrl+Space is already used by another program, so the Pomegranate hotkey is off.')
-        return
+    taken = []
+    for hid, (kind, vk) in HOTKEYS.items():
+        if not user32.RegisterHotKey(None, hid, MOD_CONTROL | MOD_NOREPEAT, vk) and vk != VK_NUMPAD0:
+            taken.append('Ctrl+Space' if kind == 'add' else 'Ctrl+0')
+    if taken:
+        message(f"{' and '.join(taken)} is already used by another program, so that Pomegranate hotkey is off.")
+        if len(taken) == 2:
+            return
 
-    if not find_window():
-        open_window(cfg, show=False)   # ready and hidden, so the first Ctrl+Space is instant
+    for kind in WINDOWS:   # ready and hidden, so the first press is instant
+        if not find_window(kind):
+            open_window(cfg, kind, show=False)
 
+    user32.SetTimer(None, 0, 1000, None)   # check_timer once a second
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
-            on_hotkey(cfg)
+        if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
+            on_hotkey(cfg, HOTKEYS[msg.wParam][0])
+        elif msg.message == WM_TIMER:
+            check_timer()
         user32.DispatchMessageW(ctypes.byref(msg))
-    user32.UnregisterHotKey(None, HOTKEY_ID)
+    for hid in HOTKEYS:
+        user32.UnregisterHotKey(None, hid)
 
 
 if __name__ == '__main__':

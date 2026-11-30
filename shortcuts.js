@@ -1,6 +1,8 @@
 // ================================================================= KEYBOARD SHORTCUTS
 //   Ctrl+Space  add a task from any tab (a small quick-add box; Esc closes it)
-//   Ctrl+0      start a 25/5 session (auto mode), from any tab
+//   Ctrl+0      start a 25/5 session (auto mode), from any tab. With the Windows hotkey helper
+//               running (hotkeys/quickadd-hotkey.pyw), Ctrl+0 instead shows / hides the small
+//               always-on-top timer everywhere in Windows (minitimer.js)
 //   Space       pause / resume (on the Timer tab, handled in app.js)
 // The installed app also offers "Start 25/5 session" and "Add a task" when you
 // right-click its taskbar icon (or long-press it on Android): see manifest.webmanifest
@@ -151,7 +153,7 @@ $('qaDialog').addEventListener('click', e => { if (e.target === $('qaDialog')) $
 
 // ---------------------------------------------------------------- keys
 document.addEventListener('keydown', e => {
-  if (IS_POPUP || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
+  if (IS_POPUP || IS_TIMER_POPUP || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
   if (e.code === 'Space') {            // add a task (press again to close the box)
     e.preventDefault();
     if ($('qaDialog').open) $('qaDialog').close();

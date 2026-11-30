@@ -22,7 +22,7 @@
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.11.30e">
+<link rel="stylesheet" href="style.css?v=2026.11.30f">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -36,6 +36,12 @@
     if (/[?&]popup=add(&|$)/.test(location.search)) {
       document.documentElement.classList.add('popup');
       document.title = 'Add a task · Pomegranate';
+    }
+    // ./?popup=timer is the small always-on-top timer the global Ctrl+0 hotkey shows
+    // (minitimer.js): only the mini timer shows.
+    if (/[?&]popup=timer(&|$)/.test(location.search)) {
+      document.documentElement.classList.add('popup-timer');
+      document.title = 'Timer · Pomegranate';
     }
   })();
 </script>
@@ -279,7 +285,7 @@
           </svg>
           <div class="dial-text">
             <div class="phase" id="phase">Not connected</div>
-            <div class="time" id="time">25:00</div>
+            <div class="time seg-clock" id="time" role="timer" aria-label="25:00"></div>
             <div class="sub" id="sub">Plug in, then press Connect</div>
           </div>
         </div>
@@ -583,28 +589,50 @@
   </form>
 </dialog>
 
+<!-- Mini timer (./?popup=timer, the always-on-top window of the global Ctrl+0 hotkey) -->
+<section class="mini-timer" id="miniTimer" aria-label="Timer" hidden>
+  <div class="mt-main">
+    <div class="mt-modes" id="mtModes" role="radiogroup" aria-label="Session">
+      <button type="button" role="radio" data-mode="classic">Classic <small>25/5 × 4</small></button>
+      <button type="button" role="radio" data-mode="deep">Deep <small>50/10 × 3</small></button>
+      <button type="button" role="radio" data-mode="custom">Custom <small id="mtCustom"></small></button>
+    </div>
+    <div class="mt-clock" id="mtClock" hidden>
+      <div class="mt-phase" id="mtPhase"></div>
+      <div class="mt-time seg-clock" id="mtTime" role="timer"></div>
+    </div>
+    <p class="mt-note" id="mtNote" aria-live="polite"></p>
+  </div>
+  <div class="mt-actions">
+    <button type="button" class="primary" id="mtStart">Start</button>
+    <button type="button" id="mtPause">Pause</button>
+    <button type="button" id="mtExit">Exit</button>
+  </div>
+</section>
+
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.11.30e"></script>
-<script src="claudestatus.js?v=2026.11.30e"></script>
-<script src="app.js?v=2026.11.30e"></script>
-<script src="localtimer.js?v=2026.11.30e"></script>
-<script src="notify.js?v=2026.11.30e"></script>
-<script src="score.js?v=2026.11.30e"></script>
-<script src="analytics.js?v=2026.11.30e"></script>
-<script src="tasks.js?v=2026.11.30e"></script>
-<script src="calendar.js?v=2026.11.30e"></script>
-<script src="journal.js?v=2026.11.30e"></script>
-<script src="journalvideo.js?v=2026.11.30e"></script>
-<script src="habits.js?v=2026.11.30e"></script>
-<script src="sleep.js?v=2026.11.30e"></script>
-<script src="dashboard.js?v=2026.11.30e"></script>
-<script src="points.js?v=2026.11.30e"></script>
-<script src="sync.js?v=2026.11.30e"></script>
-<script src="livesync.js?v=2026.11.30e"></script>
-<script src="push.js?v=2026.11.30e"></script>
-<script src="theme.js?v=2026.11.30e"></script>
-<script src="shortcuts.js?v=2026.11.30e"></script>
-<script src="main.js?v=2026.11.30e"></script>
+<script src="boardsync.js?v=2026.11.30f"></script>
+<script src="claudestatus.js?v=2026.11.30f"></script>
+<script src="app.js?v=2026.11.30f"></script>
+<script src="localtimer.js?v=2026.11.30f"></script>
+<script src="notify.js?v=2026.11.30f"></script>
+<script src="score.js?v=2026.11.30f"></script>
+<script src="analytics.js?v=2026.11.30f"></script>
+<script src="tasks.js?v=2026.11.30f"></script>
+<script src="calendar.js?v=2026.11.30f"></script>
+<script src="journal.js?v=2026.11.30f"></script>
+<script src="journalvideo.js?v=2026.11.30f"></script>
+<script src="habits.js?v=2026.11.30f"></script>
+<script src="sleep.js?v=2026.11.30f"></script>
+<script src="dashboard.js?v=2026.11.30f"></script>
+<script src="points.js?v=2026.11.30f"></script>
+<script src="sync.js?v=2026.11.30f"></script>
+<script src="livesync.js?v=2026.11.30f"></script>
+<script src="push.js?v=2026.11.30f"></script>
+<script src="theme.js?v=2026.11.30f"></script>
+<script src="shortcuts.js?v=2026.11.30f"></script>
+<script src="minitimer.js?v=2026.11.30f"></script>
+<script src="main.js?v=2026.11.30f"></script>
 </body>
 </html>
