@@ -7,6 +7,9 @@
 :root { color-scheme: light dark; }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+/* no scrollbars anywhere: everything still scrolls (wheel, touchpad, keys, touch) */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
 
 /* ---------- light ---------- */
 :root {
@@ -955,7 +958,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* left column: Habits over Due today (which takes any spare height); the plan's calendar fills the right */
 .db-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .db-due { flex: 1; }
-.pl-cal { position: relative; flex: 1 1 0; min-height: 340px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px 0 0; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.pl-cal { position: relative; flex: 1 1 0; min-height: 340px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px 0 0; }
 .pl-cal:focus-visible { outline-offset: -2px; }
 .pl-grid { position: relative; margin: 10px 0; cursor: copy; }
 .pl-hour { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--grid); }

@@ -70,7 +70,7 @@ function renderDashboard() {
     return { label: dashDayLabel(k), today: k === today, value: m, cls: m && m >= focusGoalMin ? 'good' : '', tip: m ? fmtDuration(m) : 'no focus' };   // goal met: green
   });
   const focusMax = Math.max(focusGoalMin, ...focusRows.map(r => r.value));
-  dashBars($('dbFocusChart'), focusRows, { max: focusMax, ref: focusGoalMin, refLabel: 'goal' });
+  dashBars($('dbFocusChart'), focusRows, { max: focusMax, ref: focusGoalMin });   // no "goal" label: a tall bar covered it
   const weekFocus = focusRows.reduce((a, r) => a + r.value, 0);
   $('dbFocusWeek').textContent = weekFocus ? `${fmtDuration(weekFocus)} this week` : '';
 
