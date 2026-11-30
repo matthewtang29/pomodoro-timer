@@ -7,9 +7,10 @@
 #               one. Drag it by anything but a button; it stays where you put it.
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
-# Only the page part of each window shows, with rounded corners and no title bar, so neither
-# can be resized, maximised or closed with the mouse (and the task box can't be moved);
-# neither shows on the taskbar or in Alt+Tab.
+# Neither has a title bar or buttons (a blank strip in the page's colour is left where the
+# title bar was), both have rounded corners, neither can be resized,
+# maximised or closed with the mouse (and the task box can't be moved), and neither shows on
+# the taskbar or in Alt+Tab.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
 # so it appears instantly. (Opening a fresh Chrome window each time flashed it at Chrome's
@@ -37,14 +38,13 @@ from ctypes import wintypes
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 gdi32 = ctypes.WinDLL('gdi32')
 gdi32.CreateRoundRectRgn.restype = wintypes.HANDLE
-RADIUS = 12   # rounded corners, in 100%-scale pixels
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 
-# the two windows: title (set by index.html), and the size of the page part that shows, in
-# 100%-scale pixels
+# the two windows: title (set by index.html), and the size of the page inside them, in
+# 100%-scale pixels (the window adds Chrome's frame: about 7 on each side, 29 on top)
 WINDOWS = {
-    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (584, 172), 'corner': 'top'},
-    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (280, 112), 'corner': 'topright'},
+    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (480, 92), 'corner': 'top'},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (268, 80), 'corner': 'topright'},
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
@@ -209,7 +209,7 @@ def margins(hwnd, scale):
     """Space between the window's edges and its page: left, top (the title bar), right, bottom."""
     pr = page_rect(hwnd)
     if not pr:   # not drawn yet: Chrome's usual frame
-        return round(8 * scale), round(31 * scale), round(8 * scale), round(8 * scale)
+        return round(7 * scale), round(29 * scale), round(7 * scale), round(7 * scale)
     wr = RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(wr))
     # the right and bottom edges are as wide as the left one; measuring them would read the
@@ -231,40 +231,74 @@ def window_scale(hwnd):
 
 
 def place(hwnd, monitor, kind):
-    """The page part at the top centre (or top right) of that screen."""
+    """At the top centre (or top right) of that screen."""
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
     work = info.rcWork
     scale = monitor_scale(monitor)
-    w, h = page_size(kind, scale)
+    pw, ph = page_size(kind, scale)
+    ml, mt, mr, mb = margins(hwnd, scale)
+    w, h = pw + ml + mr, ph + mt + mb
     if WINDOWS[kind]['corner'] == 'topright':
         x = work.right - w - round(GAP * scale)
     else:
         x = work.left + (work.right - work.left - w) // 2
     y = work.top + round(GAP * scale)
     anchors[hwnd] = (x, y)
-    ml, mt, mr, mb = margins(hwnd, window_scale(hwnd))
-    user32.SetWindowPos(hwnd, None, x - ml, y - mt, w + ml + mr, h + mt + mb, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
-    # Going to a screen with different scaling changes the size of Chrome's frame around the
-    # page, which shifts the page; fit() puts it back where it belongs (anchors).
+    user32.SetWindowPos(hwnd, None, x, y, w, h, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
+    # Going to a screen with different scaling makes Chrome resize the window, which can shift
+    # it; fit() puts it back where it belongs (anchors).
 
 
-anchors = {}   # window -> where its page's top-left corner belongs, in screen pixels
+anchors = {}   # window -> where its top-left corner belongs, in screen pixels
 
 
-# ------------------------------------------------------------------ fixed size
+# ------------------------------------------------------------------ no title bar, fixed size
 GWL_STYLE, GWL_EXSTYLE, WS_CAPTION, WS_EX_LAYERED, LWA_ALPHA = -16, -20, 0x00C00000, 0x00080000, 0x2
-WS_THICKFRAME, WS_MAXIMIZEBOX, SWP_NOZORDER, SWP_FRAMECHANGED, SW_RESTORE = 0x00040000, 0x00010000, 0x0004, 0x0020, 9
+WS_THICKFRAME, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU = 0x00040000, 0x00010000, 0x00020000, 0x00080000
+SWP_NOZORDER, SWP_FRAMECHANGED, SW_RESTORE = 0x0004, 0x0020, 9
+FRAME_STYLES = WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX
+dwmapi = ctypes.WinDLL('dwmapi')
 
 
 def lock_size(hwnd):
-    """No resize border or maximise button (Chrome may still offer them, so fit backs this up)."""
+    """No title bar, close / minimise / maximise buttons or resize border, so nothing to drag,
+    resize or close with. It takes three things to make the title bar disappear (each one
+    alone left part of it, like the red close button):
+      - these window styles off,
+      - Windows told not to draw the window's frame (it drew the buttons regardless),
+      - the window cut down to its page (cut()), which hides Chrome's own title and icon.
+    What's left above the page is a blank strip in the page's colour (see shortcuts.js).
+    Windows 11 is asked for rounded corners."""
     style = user32.GetWindowLongW(hwnd, GWL_STYLE)
-    if style & (WS_THICKFRAME | WS_MAXIMIZEBOX):
-        user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~(WS_THICKFRAME | WS_MAXIMIZEBOX))
+    if style & FRAME_STYLES:
+        user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~FRAME_STYLES)
         user32.SetWindowPos(hwnd, None, 0, 0, 0, 0,
                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    if hwnd not in framed:
+        framed.add(hwnd)
+        try:
+            off = ctypes.c_int(1)    # DWMNCRP_DISABLED
+            dwmapi.DwmSetWindowAttribute(hwnd, 2, ctypes.byref(off), 4)     # DWMWA_NCRENDERING_POLICY
+            round_ = ctypes.c_int(2)   # DWMWCP_ROUND
+            dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(round_), 4)  # DWMWA_WINDOW_CORNER_PREFERENCE
+        except Exception:
+            pass   # Windows 10: square corners
+
+
+framed = set()
+regions = {}   # window -> the page area its cut was made for
+
+
+def cut(hwnd, left, top, w, h):
+    """Cut the window down to its page (left, top: where the page starts in the window)."""
+    shape = (left, top, w, h)
+    box = RECT()
+    if regions.get(hwnd) != shape or not user32.GetWindowRgnBox(hwnd, ctypes.byref(box)):
+        r = round(16 * window_scale(hwnd))
+        user32.SetWindowRgn(hwnd, gdi32.CreateRoundRectRgn(left, top, left + w + 1, top + h + 1, r, r), True)
+        regions[hwnd] = shape
 
 
 WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = 0x00000080, 0x00040000
@@ -288,15 +322,16 @@ def hide_from_taskbar(hwnd):
 
 
 def fit(hwnd, kind):
-    """Keep the page part its own size, and show only that (no title bar), so the window can't
-    be dragged, resized or closed with the mouse. The size is for the window's own scale
-    (Chrome's): it changes when the window goes to a screen with different scaling."""
+    """Keep the window its own size (so its page is the size in WINDOWS) and where it belongs.
+    The size is for the window's own scale (Chrome's): it changes on a screen with different
+    scaling."""
     if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
         return False
     if time.monotonic() < moving.get(hwnd, 0):
         return False
     if user32.IsZoomed(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
+    lock_size(hwnd)
     if not page_rect(hwnd):
         return False
     ml, mt, mr, mb = margins(hwnd, 1)
@@ -306,23 +341,13 @@ def fit(hwnd, kind):
     want_w, want_h = w + ml + mr, h + mt + mb
     if abs(wr.right - wr.left - want_w) > 2 or abs(wr.bottom - wr.top - want_h) > 2:   # rounding is fine
         user32.SetWindowPos(hwnd, None, wr.left, wr.top, want_w, want_h, SWP_NOZORDER | SWP_NOACTIVATE)
-    pr, goal = page_rect(hwnd), anchors.get(hwnd)
-    if pr and not goal:   # just dragged somewhere new: that's its place now
-        anchors[hwnd] = (pr.left, pr.top)
-    elif pr and goal and (abs(pr.left - goal[0]) > 1 or abs(pr.top - goal[1]) > 1):
-        user32.GetWindowRect(hwnd, ctypes.byref(wr))
-        user32.SetWindowPos(hwnd, None, wr.left + goal[0] - pr.left, wr.top + goal[1] - pr.top, 0, 0,
-                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
-    shape = (ml, mt, w, h, round(RADIUS * window_scale(hwnd)))
-    box = RECT()
-    if regions.get(hwnd) != shape or not user32.GetWindowRgnBox(hwnd, ctypes.byref(box)):
-        r = shape[4] * 2
-        user32.SetWindowRgn(hwnd, gdi32.CreateRoundRectRgn(ml, mt, ml + w + 1, mt + h + 1, r, r), True)   # the window owns it now
-        regions[hwnd] = shape
+    goal = anchors.get(hwnd)
+    if not goal:   # just dragged somewhere new: that's its place now
+        anchors[hwnd] = (wr.left, wr.top)
+    elif abs(wr.left - goal[0]) > 1 or abs(wr.top - goal[1]) > 1:
+        user32.SetWindowPos(hwnd, None, goal[0], goal[1], 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    cut(hwnd, ml, mt, w, h)
     return True
-
-
-regions = {}   # window -> the page area and corner radius its region was made for
 
 
 VK_LBUTTON = 0x01
@@ -354,26 +379,17 @@ def follow_mouse(hwnd):
     threading.Thread(target=run, daemon=True).start()
 
 
-def pre_cut(hwnd, kind):
-    """Before showing: cut the window down to where its page will be, so its title bar (with
-    the red close button) never flashes up. Chrome only reports where the page is once it has
-    drawn it, so this guesses from Chrome's usual frame, erring on cutting a little more off
-    the top; fit() then trims it exactly. (Showing it see-through until then doesn't work:
-    Chrome doesn't draw a see-through window.)"""
-    scale = max(window_scale(hwnd), monitor_scale(user32.MonitorFromWindow(hwnd, 2)))
-    exact = page_rect(hwnd) is not None
-    ml, mt, _, _ = margins(hwnd, scale)
-    if not exact:
-        mt += round(3 * scale)
-    w, h = page_size(kind, window_scale(hwnd))
-    r = round(RADIUS * scale) * 2
-    user32.SetWindowRgn(hwnd, gdi32.CreateRoundRectRgn(ml, mt, ml + w + 1, mt + h + 1, r, r), True)
-    regions.pop(hwnd, None)   # fit() makes the exact one
-
-
 def show_fitted(hwnd, kind, show):
-    """Show the window already cut to its page, then trim it exactly once Chrome has drawn."""
-    pre_cut(hwnd, kind)
+    """Show it with no title bar, then size it exactly once Chrome has drawn its page. Before
+    Chrome reports where the page is, it's cut with a guess that errs on cutting a little more
+    off the top, so the title never shows."""
+    lock_size(hwnd)
+    if hwnd not in regions:
+        scale = max(window_scale(hwnd), monitor_scale(user32.MonitorFromWindow(hwnd, 2)))
+        ml, mt, _, _ = margins(hwnd, scale)
+        w, h = page_size(kind, window_scale(hwnd))
+        cut(hwnd, ml, mt + round(3 * scale), w, h)
+        regions.pop(hwnd, None)   # fit() makes the exact one
     show()
 
     def wait():

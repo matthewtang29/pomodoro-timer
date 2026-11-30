@@ -154,8 +154,17 @@ function blockZoom() {
   document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 }
 
+// Chrome paints the blank strip at the top of the small windows (where its title bar was) in
+// the page's theme colour: make that the page's own background, so the strip blends in.
+function matchFrameColour() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  if (meta && bg) meta.content = bg;
+}
+
 function startPopup() {
   blockZoom();
+  matchFrameColour();
   resetPopup();
   fillProjectChoices();
   $('qaDialog').show();   // not modal: it fills the window

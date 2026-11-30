@@ -439,8 +439,16 @@ html.popup body { padding: 0; min-height: 0; }
 html.popup body > :not(#qaDialog):not(.toast) { display: none !important; }
 html.popup .qa-dialog {
   position: static; display: block; width: auto; max-width: none; margin: 0;
-  padding: 18px 22px; border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
+  padding: 0 14px 8px; border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
 }
+/* small: the window's blank top strip (where Chrome's title bar was) is the top padding */
+html.popup .qa-dialog h3 { display: none; }
+html.popup .qa-dialog .qa-row input { height: 30px; }
+html.popup .qa-dialog .qa-row button { height: 30px; }
+html.popup .qa-dialog .qa-preview { margin-top: 6px; min-height: 22px; }
+html.popup .qa-dialog .qa-preview:empty { display: flex; }
+html.popup .qa-dialog .chip { height: 22px; padding: 0 8px; }
+html.popup .qa-dialog .qa-help { margin-top: 4px; font-size: 11.5px; line-height: 1.5; }
 
 /* the small always-on-top timer (./?popup=timer, shown by the global Ctrl+0 hotkey) */
 .mini-timer[hidden] { display: none; }
@@ -448,7 +456,7 @@ html.popup-timer, html.popup-timer body { background: var(--bg); overflow: hidde
 html.popup-timer body { padding: 0; min-height: 0; }
 html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important; }
 .mini-timer {
-  display: flex; align-items: center; gap: 10px; height: 100vh; padding: 8px 10px 8px 12px;
+  display: flex; align-items: center; gap: 10px; height: 100vh; padding: 0 8px 6px 12px;
   user-select: none; cursor: grab;
 }
 .mini-timer button { cursor: pointer; }
@@ -456,22 +464,22 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 .mt-modes { display: flex; flex-direction: column; gap: 2px; }
 .mt-modes[hidden], .mt-clock[hidden], .mt-note[hidden] { display: none; }
 .mt-modes button {
-  display: flex; align-items: baseline; gap: 6px; height: 26px; padding: 0 7px; border: 0; border-radius: 7px;
+  display: flex; align-items: baseline; gap: 6px; height: 23px; padding: 0 7px; border: 0; border-radius: 7px;
   background: none; font-size: 14px; font-weight: 500; color: var(--muted); text-align: left;
 }
 .mt-modes button small { font-size: 12px; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
 .mt-modes button:hover { background: var(--hover); color: var(--text); }
 .mt-modes button[aria-checked="true"] { background: var(--field); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
-.mt-phase { font-size: 12px; font-weight: 500; color: var(--muted); }
+.mt-phase { font-size: 11px; font-weight: 500; color: var(--muted); }
 .mini-timer[data-phase="focus"] .mt-phase { color: var(--accent-soft); }
 .mini-timer[data-phase="rest"] .mt-phase { color: var(--peach-ink); }
-.mt-time { font-size: 50px; line-height: 1; color: var(--text); }
+.mt-time { font-size: 42px; line-height: 1; color: var(--text); }
 .mini-timer[data-phase="paused"] .mt-time { opacity: .55; }
 .mt-time svg { height: .8em; }
-.mt-bar { height: 4px; margin: 6px 0 0; }
+.mt-bar { height: 4px; margin: 5px 0 0; }
 .mt-note { margin: 0; font-size: 12px; color: var(--muted); }
-.mt-actions { display: flex; flex-direction: column; gap: 4px; flex: none; }
-.mt-actions button { height: 27px; min-width: 70px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
+.mt-actions { display: flex; flex-direction: column; gap: 3px; flex: none; }
+.mt-actions button { height: 23px; min-width: 66px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
 
 /* ======================================================= calendar */
 .cal-nav { display: flex; gap: 4px; }

@@ -203,6 +203,7 @@ const MiniTimer = (() => {
     try { if (PRESETS[localStorage.getItem(MODE_KEY)] || localStorage.getItem(MODE_KEY) === 'custom') mode = localStorage.getItem(MODE_KEY); } catch (e) {}
     $('miniTimer').hidden = false;
     blockZoom();
+    matchFrameColour();
     // drag it by anything but Start / Pause / Exit: the hotkey helper moves the window (it has no
     // title bar). A mode pressed and moved is a drag, not a pick.
     let downAt = null;
