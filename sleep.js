@@ -107,7 +107,11 @@ const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 
 function monthStart(k) { return k.slice(0, 8) + '01'; }
 function addMonths(k, n) { const d = keyToDate(k); return dayKey(new Date(d.getFullYear(), d.getMonth() + n, 1)); }
-function weekStart(k) { return shiftKey(k, -((keyToDate(k).getDay() + 6) % 7)); }   // Monday, like the Calendar
+// same day n months away, or the month's last day if it's shorter
+function shiftMonthsKeepDay(k, n) {
+  const d = keyToDate(k), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate();
+  return dayKey(new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last)));
+}
 function keysFrom(start, n) { return Array.from({ length: n }, (_, i) => shiftKey(start, i)); }
 function keysBetween(a, b) { const out = []; for (let k = a; k <= b; k = shiftKey(k, 1)) out.push(k); return out; }
 // average minutes over the logged nights among these days
@@ -162,67 +166,55 @@ function sleepPeriod() {
     return { key: k, day: true, value: v, cls: v != null ? sleepCls(v) : '', x, future: k > today,
       text: v != null ? fmtSleep(v) : 'Not logged', title: fmtDay(k, today) };
   };
-  let bars, keys, sub, next;
-  if (sRange === 'W') {
-    const s = weekStart(sAnchor);
-    keys = keysFrom(s, 7);
-    bars = keys.map(k => dayBar(k, WD[keyToDate(k).getDay()].charAt(0)));
-    sub = sleepSpan(keys[0], keys[6]);
-    next = shiftKey(s, 7);
-  } else if (sRange === 'M') {
-    const s = monthStart(sAnchor);
-    next = addMonths(s, 1);
-    keys = keysBetween(s, shiftKey(next, -1));
-    bars = keys.map((k, i) => dayBar(k, i % 7 === 0 ? String(i + 1) : ''));
-    const d = keyToDate(s);
-    sub = `${MONTH_LONG[d.getMonth()]} ${d.getFullYear()}`;
+  // each range is the past N days ending on sAnchor (today unless you've stepped back)
+  const end = sAnchor;
+  let bars, keys, sub;
+  if (sRange === 'W' || sRange === 'M') {
+    const n = sRange === 'W' ? 7 : 30;
+    keys = keysFrom(shiftKey(end, 1 - n), n);
+    bars = keys.map((k, i) => dayBar(k, sRange === 'W'
+      ? WD[keyToDate(k).getDay()].charAt(0)
+      : (n - 1 - i) % 7 === 0 ? String(keyToDate(k).getDate()) : ''));
+    sub = sleepSpan(keys[0], end);
   } else if (sRange === '6M') {
-    const s = addMonths(monthStart(sAnchor), -5);
-    next = addMonths(s, 6);
-    const end = shiftKey(next, -1);
-    keys = keysBetween(s, end);
+    keys = keysFrom(shiftKey(end, 1 - 26 * 7), 26 * 7);
     bars = [];
-    for (let w = weekStart(s); w <= end; w = shiftKey(w, 7)) {
-      const days = keysFrom(w, 7).filter(k => k >= s && k <= end);
+    for (let i = 0; i < 26; i++) {
+      const days = keys.slice(i * 7, i * 7 + 7);
       const v = avgSleep(days);
       const first = days.find(k => k.endsWith('-01'));
-      bars.push({ key: w, value: v, cls: v != null ? sleepCls(v) : '', future: days[0] > today,
+      bars.push({ key: days[0], value: v, cls: v != null ? sleepCls(v) : '',
         x: first ? MO[keyToDate(first).getMonth()] : '',
-        text: v != null ? fmtSleep(v) : 'No data', title: `Week of ${sleepMD(w)}` });
+        text: v != null ? fmtSleep(v) : 'No data', title: sleepSpan(days[0], days[6]) });
     }
-    const S = keyToDate(s), E = keyToDate(end);   // "Jun – Nov 2026"
-    sub = S.getFullYear() === E.getFullYear()
-      ? `${MO[S.getMonth()]} – ${MO[E.getMonth()]} ${E.getFullYear()}`
-      : `${MO[S.getMonth()]} ${S.getFullYear()} – ${MO[E.getMonth()]} ${E.getFullYear()}`;
+    sub = sleepSpan(keys[0], end);
   } else {
-    const y = sAnchor.slice(0, 4);
-    const s = `${y}-01-01`;
-    next = `${Number(y) + 1}-01-01`;
-    keys = keysBetween(s, shiftKey(next, -1));
-    bars = MONTH_LONG.map((name, m) => {
-      const ms = `${y}-${pad2(m + 1)}-01`;
-      const v = avgSleep(keysBetween(ms, shiftKey(addMonths(ms, 1), -1)));
-      return { key: ms, value: v, cls: v != null ? sleepCls(v) : '', future: ms > today, x: name.charAt(0),
-        text: v != null ? fmtSleep(v) : 'No data', title: `${name} ${y}` };
+    const s = addMonths(monthStart(end), -11);   // the last 12 months, this one up to sAnchor
+    keys = keysBetween(s, end);
+    bars = Array.from({ length: 12 }, (_, m) => {
+      const ms = addMonths(s, m), d = keyToDate(ms);
+      const v = avgSleep(keysBetween(ms, shiftKey(addMonths(ms, 1), -1)).filter(k => k <= end));
+      return { key: ms, value: v, cls: v != null ? sleepCls(v) : '', x: MONTH_LONG[d.getMonth()].charAt(0),
+        text: v != null ? fmtSleep(v) : 'No data', title: `${MONTH_LONG[d.getMonth()]} ${d.getFullYear()}` };
     });
-    sub = y;
+    const S = keyToDate(s), E = keyToDate(end);
+    sub = `${MO[S.getMonth()]} ${S.getFullYear()} – ${MO[E.getMonth()]} ${E.getFullYear()}`;
   }
   const maxV = Math.max(0, ...bars.map(b => b.value || 0));
   const top = Math.max(12, Math.ceil(maxV / 60 / 4) * 4) * 60;
   return {
     label: sRange === 'W' || sRange === 'M' ? 'Average' : 'Daily average',
     value: avgSleep(keys.filter(k => k <= today)), empty: 'No data', sub,
-    bars, top, step: top / 3, unit: 'h', canNext: next <= today, avgLine: true,
+    bars, top, step: top / 3, unit: 'h', canNext: end < today, avgLine: true,
   };
 }
 
 function shiftSleepPeriod(dir) {
   sPick = null;
   if (sRange === 'D') { sDate = shiftKey(sDate, dir); sAnchor = sDate; renderSleep(); return; }
-  if (sRange === 'W') sAnchor = shiftKey(sAnchor, 7 * dir);
-  else if (sRange === 'M') sAnchor = addMonths(sAnchor, dir);
-  else if (sRange === '6M') sAnchor = addMonths(sAnchor, 6 * dir);
-  else sAnchor = addMonths(sAnchor, 12 * dir);
+  if (sRange === 'Y') sAnchor = shiftMonthsKeepDay(sAnchor, 12 * dir);
+  else sAnchor = shiftKey(sAnchor, { W: 7, M: 30, '6M': 26 * 7 }[sRange] * dir);
+  if (sAnchor > todayKey()) sAnchor = todayKey();
   renderSleepChart();
 }
 
@@ -320,7 +312,7 @@ S_RANGES.forEach(([r, name]) => {
   b.type = 'button';
   b.dataset.r = r;
   b.setAttribute('aria-label', name);
-  b.addEventListener('click', () => { sRange = r; sAnchor = sDate; sPick = null; renderSleepChart(); });
+  b.addEventListener('click', () => { sRange = r; sAnchor = todayKey(); sPick = null; renderSleepChart(); });
   $('sRange').append(b);
 });
 $('sPrev').addEventListener('click', () => shiftSleepPeriod(-1));
