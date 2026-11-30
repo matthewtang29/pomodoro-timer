@@ -456,14 +456,14 @@ html.popup-timer, html.popup-timer body { background: var(--bg); overflow: hidde
 html.popup-timer body { padding: 0; min-height: 0; }
 html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important; }
 .mini-timer {
-  display: flex; align-items: center; gap: 10px; height: 100vh; padding: 0 8px 6px 12px;
+  display: flex; align-items: center; gap: 8px; height: 100vh; padding: 0 6px 2px 10px;
   user-select: none;
 }
 .mt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .mt-modes { display: flex; flex-direction: column; gap: 2px; }
 .mt-modes[hidden], .mt-clock[hidden], .mt-note[hidden] { display: none; }
 .mt-modes button {
-  display: flex; align-items: baseline; gap: 6px; height: 23px; padding: 0 7px; border: 0; border-radius: 7px;
+  display: flex; align-items: baseline; gap: 5px; height: 23px; padding: 0 5px; border: 0; border-radius: 7px;
   background: none; font-size: 14px; font-weight: 500; color: var(--muted); text-align: left;
 }
 .mt-modes button small { font-size: 12px; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }

@@ -42,7 +42,7 @@ kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 # 100%-scale pixels (the window adds Chrome's frame: about 7 on each side, 29 on top)
 WINDOWS = {
     'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (480, 92), 'corner': 'top'},
-    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (268, 80), 'corner': 'topright'},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'topright'},
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
