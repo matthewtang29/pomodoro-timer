@@ -120,12 +120,36 @@ const LocalTimer = (() => {
     const now = Date.now();
     s = { ...s, auto, focus: f, brk: b, cycles: auto ? 0 : c, cycle: 1, done: 0, total: 0,
           phaseEnd: now + GET_READY_MS, sessionStart: now, owner: myId(), kind: 'local' };
+    lastAlive = now;
     go('GETREADY', now);
+  }
+
+  // The computer was asleep (lid closed, sleep, hibernate): a running session is paused as of
+  // when it went to sleep, instead of carrying on without you. Sleep shows up as the clock
+  // jumping between two checks; a minimised window is still checked at least once a minute,
+  // so a gap of over 2 minutes means the computer wasn't running.
+  const SLEEP_GAP_MS = 120000;
+  let lastAlive = 0;
+  function checkSleep(now) {
+    const before = lastAlive;
+    lastAlive = now;
+    if (!before || now - before < SLEEP_GAP_MS || remote()) return;
+    advance(before);   // where the session was when the computer went to sleep
+    if (s.st === 'GETREADY') { s.pausedFrom = 'FOCUS'; s.pausedLeft = s.focus * 60000; }
+    else if (s.st === 'FOCUS' || s.st === 'REST') { s.pausedFrom = s.st; s.pausedLeft = Math.max(0, s.phaseEnd - before); }
+    else return;
+    s.st = 'PAUSED';
+    s.changed = Date.now();
+    save();
+    if (typeof LiveSync !== 'undefined') LiveSync.publish(s);
+    emit(now);
+    if (typeof toast === 'function') toast('Paused while your computer was asleep');
   }
 
   function command(line) {
     const cmd = line.trim().toUpperCase();
     const now = Date.now();
+    checkSleep(now);
     advance(now);
     // a physical timer on another computer: pass the button press on to that computer
     if (s.kind === 'device' && remote() && inSession() && CONTROLS.includes(cmd)) {
@@ -185,6 +209,7 @@ const LocalTimer = (() => {
     if (when <= (s.changed || 0)) return;
     const wasIn = inSession();
     s = { ...s, ...x, changed: when };
+    lastAlive = Date.now();   // a fresh session: no gap to judge yet
     save();
     // exited from another device: tell analytics, so it's recorded as exited, not completed
     if (wasIn && s.st === 'EXITED') event('EXITED');
@@ -196,6 +221,7 @@ const LocalTimer = (() => {
   function tick() {
     if (!active()) return;
     const now = Date.now();
+    checkSleep(now);
     advance(now);
     // same rhythm as the Arduino: when the seconds change, plus a heartbeat every second
     if (secsLeft(now) !== lastSecs || now - lastEmit >= 1000) emit(now);
@@ -204,6 +230,7 @@ const LocalTimer = (() => {
   function startTicking() {
     restore();
     advance(Date.now());
+    lastAlive = Date.now();
     emit();
     clearInterval(timer);
     timer = setInterval(tick, 250);

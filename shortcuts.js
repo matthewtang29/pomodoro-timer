@@ -151,7 +151,10 @@ function startPopup() {
   $('qaDialogInput').focus();
   window.addEventListener('focus', popupShown);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) popupShown(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePopup(); });
+  // Esc, or Ctrl+Space if it reaches this window (normally the hotkey takes it first)
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' || (e.ctrlKey && e.code === 'Space')) { e.preventDefault(); closePopup(); }
+  });
 }
 // click on the dimmed background closes it
 $('qaDialog').addEventListener('click', e => { if (e.target === $('qaDialog')) $('qaDialog').close(); });

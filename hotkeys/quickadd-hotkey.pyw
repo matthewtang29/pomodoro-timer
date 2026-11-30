@@ -66,6 +66,7 @@ for fn, args in {
     'IsWindowVisible': [wintypes.HWND],
     'IsIconic': [wintypes.HWND],
     'IsZoomed': [wintypes.HWND],
+    'GetDpiForWindow': [wintypes.HWND],
     'GetWindowTextLengthW': [wintypes.HWND],
     'GetWindowTextW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
     'GetClassNameW': [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
@@ -233,16 +234,29 @@ def hide_from_taskbar(hwnd):
         user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
 
 
+moving = {}   # window -> until when it's being dragged (or just was): leave its size alone
+
+
 def hold_size(hwnd, kind):
-    """Undo a resize or maximise: back to the window's own size, where it is now."""
+    """Undo a resize or maximise: back to the window's own size, where it is now.
+    The size is for the window's own scale (Chrome's), not the screen under it: while a window
+    is dragged between screens with different scales (150% and 100%), Windows and Chrome
+    rescale it, and correcting that mid-drag made the two fight and the window jump about."""
     if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        return
+    if time.monotonic() < moving.get(hwnd, 0):
         return
     if user32.IsZoomed(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
     r = RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(r))
-    w, h = window_size(user32.MonitorFromWindow(hwnd, 2), kind)   # MONITOR_DEFAULTTONEAREST
-    if (r.right - r.left, r.bottom - r.top) != (w, h):
+    try:
+        scale = user32.GetDpiForWindow(hwnd) / 96 or 1
+    except Exception:
+        scale = monitor_scale(user32.MonitorFromWindow(hwnd, 2))
+    width, height = WINDOWS[kind]['size']
+    w, h = round(width * scale), round(height * scale)
+    if abs(r.right - r.left - w) > 2 or abs(r.bottom - r.top - h) > 2:   # rounding is fine
         user32.SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE)
 
 
@@ -265,6 +279,7 @@ user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMOD
 user32.SetWinEventHook.restype = wintypes.HANDLE
 EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE = 0x8000, 0x8002, 0x800C
 EVENT_OBJECT_LOCATIONCHANGE = 0x800B
+EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND = 0x000A, 0x000B
 launch = {'until': 0.0, 'monitor': None, 'kind': 'add', 'hidden': {}}
 up = {kind: False for kind in WINDOWS}   # meant to be showing, so put it back if it goes
 
@@ -296,6 +311,12 @@ def on_win_event(hook, event, hwnd, id_object, id_child, thread, ms):
         elif kind == 'timer' and title == WINDOWS[kind]['title'] + ' (open)':
             open_app()
         return
+    if event == EVENT_SYSTEM_MOVESIZESTART:
+        moving[hwnd] = float('inf')
+        return
+    if event == EVENT_SYSTEM_MOVESIZEEND:   # let Chrome finish rescaling for the new screen first
+        moving[hwnd] = time.monotonic() + 0.8
+        return
     if event == EVENT_OBJECT_LOCATIONCHANGE:   # moved or resized: keep its size
         kind = kind_of_title(title_of(hwnd))
         if kind and time.monotonic() > launch['until']:
@@ -315,6 +336,7 @@ def watch_windows():
     # WINEVENT_OUTOFCONTEXT (0): the events come to this thread's message loop
     user32.SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, None, win_event_proc, 0, 0, 0)
     user32.SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, None, win_event_proc, 0, 0, 0)
+    user32.SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, win_event_proc, 0, 0, 0)
 
 
 # ------------------------------------------------------------------ opening windows

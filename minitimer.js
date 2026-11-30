@@ -180,10 +180,22 @@ const MiniTimer = (() => {
     if (s) command(s.st === 'CONTINUE' ? 'NO' : 'EXIT');
   }
 
+  // The app window was closed: close this one too. Only when it goes from open to closed
+  // (so Ctrl+0 still shows it with the app closed, to start a session), and only after two
+  // checks in a row, so the app reloading for an update doesn't count.
+  let appWasOpen = false, appMissing = 0;
+  async function followApp() {
+    if (document.hidden) return;
+    const open = await appWindowOpen();
+    if (open) { appWasOpen = true; appMissing = 0; return; }
+    if (appWasOpen && ++appMissing >= 2) { appWasOpen = false; appMissing = 0; signal('hide'); }
+  }
+
   // shown again by the hotkey
   function shown() {
     if (KEEP && Date.now() - LOADED > 6 * 3600e3 && !busy) { location.reload(); return; }   // pick up app updates
     document.title = TITLE;
+    if (!document.hidden) { appWasOpen = false; appMissing = 0; }   // an app closed while this was hidden doesn't count
     render();
   }
 
@@ -199,7 +211,8 @@ const MiniTimer = (() => {
     $('mtPause').addEventListener('click', pause);
     $('mtExit').addEventListener('click', exit);
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') signal('hide');
+      // Esc, or Ctrl+0 if it reaches this window (normally the hotkey takes it first and hides it)
+      if (e.key === 'Escape' || (e.ctrlKey && (e.code === 'Digit0' || e.code === 'Numpad0'))) { e.preventDefault(); signal('hide'); }
       else if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); pause(); }
       else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && !$('mtStart').disabled) start();
     });
@@ -213,6 +226,7 @@ const MiniTimer = (() => {
     window.addEventListener('focus', shown);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) shown(); });
     setInterval(render, 250);
+    setInterval(followApp, 1500);
     render();
   }
 
