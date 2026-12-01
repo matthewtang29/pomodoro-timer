@@ -53,7 +53,7 @@
 
   // ---------------------------------------------------------------- stand-ins inside the frame
   // Called by a script injected at the top of the frame's <head>, before any app script.
-  const FS = { docs: {}, writes: [], commitDelay: 0, listeners: [] };
+  const FS = { docs: {}, writes: [], commitDelay: 0, listeners: [], reads: 0 };
   const auth = { currentUser: null, nextUser: null, cb: null };
   window.installFakes = w => {
     const mem = {};
@@ -80,18 +80,45 @@
 
   const colOf = p => p.split('/').slice(0, -1).join('/');
   const copy = o => JSON.parse(JSON.stringify(o));
-  const snapDoc = (path, data, pending) => ({ id: path.split('/').pop(), ref: docRef(path), data: () => data && copy(data), metadata: { hasPendingWrites: !!pending } });
-  function notify(path, type, data, pending) {
-    const c = colOf(path);
-    FS.listeners.filter(l => l.col === c && l.active).forEach(l =>
-      setTimeout(() => l.active && l.next({ docChanges: () => [{ type, doc: snapDoc(path, data, pending) }] }), 0));
+  // Server timestamps: FieldValue.serverTimestamp() is a placeholder that the "server" turns into
+  // its own time when the write lands. Stored here as ms; the app sees Timestamp-like objects.
+  const SERVER_TIME = { __serverTime: true };
+  let clock = 0;
+  const serverNow = () => (clock = Math.max(clock + 1, Date.now()));
+  const timestamp = ms => ({ toMillis: () => ms });
+  const isServerTime = v => !!(v && v.__serverTime);
+  // what the app sees: su as a Timestamp, or null while its own write is still pending
+  function shown(data, pending) {
+    if (!data) return data;
+    const d = copy(data);
+    if (typeof d.su === 'number') d.su = pending ? null : timestamp(d.su);
+    return d;
   }
-  // pending = written by the app itself (Firestore echoes those with hasPendingWrites)
+  const snapDoc = (path, data, pending) => ({ id: path.split('/').pop(), ref: docRef(path), data: () => shown(data, pending), metadata: { hasPendingWrites: !!pending } });
+  const matches = (l, data) => l.min == null || (data && typeof data.su === 'number' && data.su >= l.min);
+  // reads: docs sent to listeners from the server (what Firestore bills for), not pending echoes
+  function notify(path, type, data, pending, before) {
+    const c = colOf(path);
+    FS.listeners.filter(l => l.col === c && l.active).forEach(l => {
+      let t = type;
+      if (type === 'removed') { if (!matches(l, data)) return; }
+      else if (!matches(l, data)) return;   // (su only moves forward, so a doc never leaves a query here)
+      else if (type === 'modified' && !matches(l, before)) t = 'added';
+      if (!pending) { FS.reads++; l.got.push(path.split('/').pop()); }
+      setTimeout(() => l.active && l.next({ metadata: { fromCache: false }, docChanges: () => [{ type: t, doc: snapDoc(path, data, pending) }] }), 0);
+    });
+  }
+  // pending = written by the app itself: Firestore shows it at once with hasPendingWrites (su not
+  // set yet), then again once the server has it, now with its su (that second one is billed)
   function put(path, data, pending) {
-    const type = path in FS.docs ? 'modified' : 'added';
-    FS.docs[path] = copy(data);
-    FS.writes.push({ path, data: FS.docs[path], pending });
-    notify(path, type, FS.docs[path], pending);
+    const before = FS.docs[path];
+    const type = before ? 'modified' : 'added';
+    const d = copy(data);
+    if (isServerTime(data.su)) d.su = serverNow();
+    FS.docs[path] = d;
+    FS.writes.push({ path, data: d, pending });
+    notify(path, type, d, pending, before);
+    if (pending) notify(path, type, d, false, before);
   }
   function del(path, pending) {
     const old = FS.docs[path]; if (!old) return;
@@ -99,7 +126,8 @@
     FS.writes.push({ path, deleted: true, pending });
     notify(path, 'removed', old, pending);
   }
-  const other = { set: (p, d) => put(p, d, false) };   // "another device"
+  // "another device": set = an up-to-date copy of the app (stamps su), old = one from before su
+  const other = { set: (p, d) => put(p, { ...d, su: SERVER_TIME }, false), old: (p, d) => put(p, d, false) };
   function docRef(path) {
     return {
       path, id: path.split('/').pop(),
@@ -109,17 +137,29 @@
       onSnapshot: () => () => {},
     };
   }
-  function collection(col) {
+  // min: a where('su', '>=', Timestamp) query (ms); null = the whole collection
+  function collection(col, min = null) {
+    const inQuery = p => colOf(p) === col && matches({ min }, FS.docs[p]);
     return {
       doc: id => docRef(col + '/' + id),
-      get: () => Promise.resolve({ docs: Object.keys(FS.docs).filter(p => colOf(p) === col).map(p => snapDoc(p, FS.docs[p])) }),
+      where(field, op, ts) {
+        if (field !== 'su' || op !== '>=' || min != null) throw new Error('fake Firestore: unsupported query ' + field + ' ' + op);
+        return collection(col, ts.toMillis());
+      },
+      get: () => {
+        const docs = Object.keys(FS.docs).filter(inQuery).map(p => snapDoc(p, FS.docs[p]));
+        FS.reads += docs.length;
+        return Promise.resolve({ docs });
+      },
       onSnapshot(next, err) {
-        const l = { col, next, err, active: true };
+        const l = { col, min, next, err, active: true, got: [] };   // got: ids sent from the server
         FS.listeners.push(l);
         setTimeout(() => {
           if (!l.active) return;
-          const ch = Object.keys(FS.docs).filter(p => colOf(p) === col).map(p => ({ type: 'added', doc: snapDoc(p, FS.docs[p]) }));
-          next({ docChanges: () => ch });
+          const ch = Object.keys(FS.docs).filter(inQuery).map(p => ({ type: 'added', doc: snapDoc(p, FS.docs[p]) }));
+          FS.reads += Math.max(ch.length, 1);   // an empty result is billed as one read
+          ch.forEach(c => l.got.push(c.doc.id));
+          next({ metadata: { fromCache: false }, docChanges: () => ch });
         }, 10);
         return () => { l.active = false; };
       },
@@ -146,7 +186,11 @@
       signInWithPopup() { auth.currentUser = auth.nextUser; auth.cb(auth.currentUser); return Promise.resolve(); },
       signOut() { auth.currentUser = null; auth.cb(null); return Promise.resolve(); },
     };
-    return { apps: [], initializeApp() { this.apps.push(1); }, auth: Object.assign(() => a, { GoogleAuthProvider: function () {} }), firestore: () => db };
+    const firestore = Object.assign(() => db, {
+      FieldValue: { serverTimestamp: () => SERVER_TIME },
+      Timestamp: { fromMillis: timestamp },
+    });
+    return { apps: [], initializeApp() { this.apps.push(1); }, auth: Object.assign(() => a, { GoogleAuthProvider: function () {} }), firestore };
   }
 
   // ---------------------------------------------------------------- the tests
@@ -182,12 +226,12 @@
     check('local marker >90 days pruned at start', !('oldTomb' in t0.tasks), t0);
     check('local marker <90 days kept', 'newTomb' in t0.tasks, t0);
 
-    // account A in the cloud
-    other.set('users/A/tasks/t1', task('t1', 'cloud new', NOW - 1000));
-    other.set('users/A/tasks/t2', { deleted: true, u: NOW - 2000 });
-    other.set('users/A/tasks/staleDel', { deleted: true, u: NOW - 100 * DAY });
-    other.set('users/A/journal/2026-01-01', { rating: 5, text: 'cloud', updated: NOW - 1000, u: NOW - 1000 });
-    other.set('users/A/days/2026-02-02__otherdev', { ...day(900, NOW - 3000), date: '2026-02-02', device: 'otherdev' });
+    // account A in the cloud, written before su existed (the first read must be a full one)
+    other.old('users/A/tasks/t1', task('t1', 'cloud new', NOW - 1000));
+    other.old('users/A/tasks/t2', { deleted: true, u: NOW - 2000 });
+    other.old('users/A/tasks/staleDel', { deleted: true, u: NOW - 100 * DAY });
+    other.old('users/A/journal/2026-01-01', { rating: 5, text: 'cloud', updated: NOW - 1000, u: NOW - 1000 });
+    other.old('users/A/days/2026-02-02__otherdev', { ...day(900, NOW - 3000), date: '2026-02-02', device: 'otherdev' });
     auth.nextUser = { uid: 'A', email: 'a@example.test' };
     Sync.signIn();
     await wait(7000);
@@ -322,6 +366,82 @@
     await wait(500);
     check('"online" re-subscribes without waiting', listening('A') === 7, listening('A'));
 
+    group('I: reading only what changed (high-water mark)');
+    const from = Sync._deltaFrom;
+    check('nothing saved: full read', from(undefined, NOW) === null && from(null, NOW) === null);
+    check('saved mark: read from it', from({ mark: 500, full: NOW - DAY }, NOW) === 500);
+    check('mark 0 (every doc was from before su) still counts as a mark', from({ mark: 0, full: NOW }, NOW) === 0);
+    check('a full read again after 30 days', from({ mark: 500, full: NOW - 31 * DAY }, NOW) === null);
+    check('no mark: full read', from({ full: NOW }, NOW) === null);
+    const ds = k => JSON.parse(w.localStorage.getItem('pomodoro-sync-delta-' + k));
+    const aSu = col_ => Object.keys(FS.docs).filter(p => p.startsWith(`users/A/${col_}/`)).map(p => FS.docs[p].su).filter(x => typeof x === 'number');
+    let st = ds('tasks');
+    check('saved per account: mark and the cloud "u" of every task', !!st && st.uid === 'A' && typeof st.mark === 'number' && st.u.t1 > 0 && 't2' in st.u && 't5' in st.u, st);
+    check('mark = newest su this device has received', !!st && st.mark === Math.max(...aSu('tasks')), [st && st.mark, Math.max(...aSu('tasks'))]);
+    check('every kind has a mark', ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => ds(k) && typeof ds(k).mark === 'number'));
+    check('cloud copies carry su, local copies don\'t', typeof cloud('users/A/tasks/t3').su === 'number' && !('su' in local('t3')) && !('su' in local('t1')), [cloud('users/A/tasks/t3'), local('t3')]);
+    check('the reconnects in D asked only for changes', FS.listeners.filter(l => l.active && l.col.startsWith('users/A/')).every(l => l.min != null));
+
+    // closing and reopening the app (sign out, change things, sign in to the same account)
+    await Sync.signOut(); await wait(500);
+    local('t3').title = 'offline edit'; g('saveTasks()');
+    other.set('users/A/tasks/t1', task('t1', 'changed while closed', Date.now() + 10));
+    other.set('users/A/tasks/t6', task('t6', 'added while closed', Date.now() + 10));
+    other.old('users/A/tasks/t7', task('t7', 'from an old copy of the app', Date.now() + 10));
+    const docsA = Object.keys(FS.docs).filter(p => p.startsWith('users/A/')).length;
+    let reads0 = FS.reads;
+    mark = FS.writes.length;
+    auth.nextUser = { uid: 'A', email: 'a@example.test' };
+    Sync.signIn();
+    await wait(4000);
+    const readsI = FS.reads - reads0;
+    const gotTasks = FS.listeners.filter(l => l.active && l.col === 'users/A/tasks').flatMap(l => l.got);
+    // (">=" reads the doc at the old mark again: at most one extra per collection)
+    check('reopening reads only the changed tasks', gotTasks.includes('t1') && gotTasks.includes('t6') && gotTasks.filter(id => !['t1', 't6', 't3'].includes(id)).length <= 1,
+      { tasksRead: gotTasks, readsBilledAllKinds: readsI, docsInAccount: docsA });
+    check('every listener asks only for changes', FS.listeners.filter(l => l.active && l.col.startsWith('users/A/')).every(l => l.min != null) && listening('A') === 7);
+    check('a task changed meanwhile arrives', local('t1').title === 'changed while closed', local('t1'));
+    check('a task added meanwhile arrives', (local('t6') || {}).title === 'added while closed');
+    check('the edit made while signed out is uploaded', cloud('users/A/tasks/t3').title === 'offline edit', cloud('users/A/tasks/t3'));
+    check('nothing else is re-uploaded (the saved cloud "u" values are used)', writesSince(mark, x => x.pending && /^users\/A\/(tasks|journal|habits|sleep|plan)\//.test(x.path)).every(x => x.path === 'users/A/tasks/t3'),
+      writesSince(mark, x => x.pending).map(x => x.path));
+    check('known gap: a doc from an old copy of the app (no su) isn\'t seen yet', !local('t7'));
+
+    // the 30-day full read
+    await Sync.signOut(); await wait(500);
+    st = ds('tasks'); st.full = Date.now() - 31 * DAY; w.localStorage.setItem('pomodoro-sync-delta-tasks', JSON.stringify(st));
+    Sync.signIn();
+    await wait(4000);
+    const tasksL = FS.listeners.filter(l => l.active && l.col === 'users/A/tasks');
+    check('after 30 days the whole collection is read again (only that one)', tasksL.length === 1 && tasksL[0].min == null &&
+      FS.listeners.filter(l => l.active && l.col.startsWith('users/A/') && l.col !== 'users/A/tasks').every(l => l.min != null));
+    check('…which picks up the old copy\'s doc', (local('t7') || {}).title === 'from an old copy of the app');
+    check('…and saves the time of the full read', ds('tasks').full > Date.now() - 10000, ds('tasks'));
+
+    // cleared study days are markers, so change-only readers hear of them
+    other.set('users/A/days/2026-02-02__otherdev', { date: '2026-02-02', device: 'otherdev', u: Date.now() + 10, deleted: true });
+    await wait(1500);
+    check("another device's cleared day stops counting here", g("peekDay('2026-02-02').focus") === 0, g("peekDay('2026-02-02')"));
+    const ownU = (g('store').days['2026-01-03'] || {}).u || 0;
+    check('(setup) this device has its own day 2026-01-03', !!g('store').days['2026-01-03']);
+    other.set(`users/A/days/2026-01-03__${dev}`, { date: '2026-01-03', device: dev, u: Math.max(ownU, Date.now()) + 10, deleted: true });
+    await wait(1500);
+    check("this device's day, cleared on another device, is removed here", !g('store').days['2026-01-03'], g('store').days['2026-01-03']);
+    other.set(`users/A/days/2025-01-01__otherdev`, { date: '2025-01-01', device: 'otherdev', u: NOW - 100 * DAY, deleted: true });
+    await wait(6500);
+    check('a study-day marker older than 90 days is pruned from the cloud', !cloud('users/A/days/2025-01-01__otherdev'));
+
+    g("store.days[todayKey()] = { focus: 300, brk: 0, other: 0, blocks: 1, sessions: [] }; saveStore(true)");
+    await wait(500);
+    mark = FS.writes.length;
+    g("store = { v: 1, days: {} }; liveSession = null; saveStore(true)");   // what "Clear study history" does
+    await Sync.clearDays();
+    await wait(1000);
+    const dayDocs = Object.keys(FS.docs).filter(p => p.startsWith('users/A/days/'));
+    check('"Clear study history" writes markers with su, deletes nothing', dayDocs.length > 0 && dayDocs.every(p => FS.docs[p].deleted === true && typeof FS.docs[p].su === 'number') &&
+      writesSince(mark, x => x.deleted).length === 0, dayDocs.map(p => [p, FS.docs[p]]));
+    check('…and nothing of this device\'s comes back', Object.keys(g('store').days).length === 0, g('store').days);
+
     group('B: signing in with a different account');
     await Sync.signOut();
     await wait(500);
@@ -344,7 +464,7 @@
     check('replace: A\'s other-device study time no longer shown', g("peekDay('2026-02-02').focus") === 0, g("peekDay('2026-02-02')"));
     check('replace: none of A\'s items uploaded to B', writesSince(mark, x => x.pending && x.path.startsWith('users/B/') && /\/(tasks\/t|journal\/|days\/2026-01-03)/.test(x.path)).length === 0);
     check('replace: no deletion markers written', writesSince(mark, isTombWrite).length === 0);
-    check('replace: A\'s cloud data untouched', cloud('users/A/tasks/t1').title === 'remote edit' && !!cloud('users/A/tasks/t3'));
+    check('replace: A\'s cloud data untouched', cloud('users/A/tasks/t1').title === 'changed while closed' && !!cloud('users/A/tasks/t3'));
     check('replace: remembers B', lsUid() === 'B');
 
     await Sync.signOut();

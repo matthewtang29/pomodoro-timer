@@ -37,8 +37,15 @@ service cloud.firestore {
     function optNum(d, k) { return d.get(k, null) == null || d[k] is number; }
     function optList(d, k, max) { return d.get(k, null) == null || (d[k] is list && d[k].size() <= max); }
     function optMap(d, k, max) { return d.get(k, null) == null || (d[k] is map && d[k].size() <= max); }
-    // deletion marker for tasks / journal / habits / sleep / plan: { deleted: true, u }
-    function tomb(d) { return d.get('deleted', false) == true && d.keys().hasOnly(['deleted', 'u']) && optNum(d, 'u'); }
+    // deletion marker for tasks / journal / habits / sleep / plan: { deleted: true, u, su }
+    function tomb(d) { return d.get('deleted', false) == true && d.keys().hasOnly(['deleted', 'u', 'su']) && optNum(d, 'u'); }
+    // su: the server's time of the write (sync.js flush(): FieldValue.serverTimestamp()), which
+    // devices use to read only what changed since they last looked. Optional, so copies of the
+    // app from before su keep syncing; when present it must be the real write time, so a client
+    // can't hide a write from other devices' change-only reads by back-dating it.
+    // Once no old copies are left (a few weeks after the app update), it can be made required:
+    //   function suOk(d) { return 'su' in d && d.su == request.time; }
+    function suOk(d) { return !('su' in d) || d.su == request.time; }
 
     match /users/{uid} {
 
@@ -50,13 +57,14 @@ service cloud.firestore {
       // project: string <= 500 (or missing/null)     | tasks.js addTask(): project || ''; deleteProject(); editor
       // subtasks: list <= 1000 (or missing/null)     | tasks.js addSubtask(): [{ id, title, done }]
       // u: number (or missing)                       | sync.js stamp(); missing on items saved before sync existed
-      // <= 100 keys, any other keys allowed          | due, priority, difficulty, created, done, focusSec, repeat,
+      // su: == request.time (or missing)             | sync.js flush(): serverTimestamp() on every write (suOk)
+      // <= 101 keys, any other keys allowed          | due, priority, difficulty, created, done, focusSec, repeat,
       //                                              | spawned, legacy fields (sync.js flush(): clean(t))
       match /tasks/{taskId} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && idOk(taskId) && (tomb(request.resource.data) || task(request.resource.data));
+        allow create, update: if owner(uid) && idOk(taskId) && suOk(request.resource.data) && (tomb(request.resource.data) || task(request.resource.data));
         function task(d) {
-          return d.size() <= 100 && d.get('title', null) is string && d.title.size() <= 5000
+          return d.size() <= 101 && d.get('title', null) is string && d.title.size() <= 5000
             && optStr(d, 'project', 500) && optList(d, 'subtasks', 1000) && optNum(d, 'u');
         }
       }
@@ -71,12 +79,13 @@ service cloud.firestore {
       // videos: list <= 50 (or missing/null)         | video journal (coming): [{ id, at, dur, size, mime, device, uploaded }]
       // moods: list of mood ids (not checked)       | journal.js saveEntry(): only when some are picked
       // important: true (not checked)                | journal.js saveEntry() / setImportant(): only when starred
-      // <= 100 keys, any other keys allowed          | legacy fields (sync.js flush(): clean(e))
+      // su: == request.time (or missing)             | sync.js flush() (suOk)
+      // <= 101 keys, any other keys allowed          | legacy fields (sync.js flush(): clean(e))
       match /journal/{day} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && dateOk(day) && (tomb(request.resource.data) || entry(request.resource.data));
+        allow create, update: if owner(uid) && dateOk(day) && suOk(request.resource.data) && (tomb(request.resource.data) || entry(request.resource.data));
         function entry(d) {
-          return d.size() <= 100 && optNum(d, 'rating') && optNum(d, 'ratingHigh') && optStr(d, 'text', 200000)
+          return d.size() <= 101 && optNum(d, 'rating') && optNum(d, 'ratingHigh') && optStr(d, 'text', 200000)
             && optNum(d, 'updated') && optNum(d, 'u') && optList(d, 'videos', 50);
         }
       }
@@ -88,12 +97,12 @@ service cloud.firestore {
       // name: string <= 500                          | habits.js addHabit() / renameHabit() (capped at 60 there)
       // checks: map <= 20000 days (or missing/null)  | habits.js cycleCheck(): { 'YYYY-MM-DD': 1 | 0 }
       // created, order, u: number (or missing)       | habits.js addHabit() / sync.js stamp()
-      // <= 30 keys                                   | sync.js flush(): clean(h) = { id, name, created, order, checks, u }
+      // <= 31 keys                                   | sync.js flush(): clean(h) = { id, name, created, order, checks, u } + su
       match /habits/{habitId} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && idOk(habitId) && (tomb(request.resource.data) || habit(request.resource.data));
+        allow create, update: if owner(uid) && idOk(habitId) && suOk(request.resource.data) && (tomb(request.resource.data) || habit(request.resource.data));
         function habit(d) {
-          return d.size() <= 30 && d.get('name', null) is string && d.name.size() <= 500
+          return d.size() <= 31 && d.get('name', null) is string && d.name.size() <= 500
             && optMap(d, 'checks', 20000) && optNum(d, 'created') && optNum(d, 'order') && optNum(d, 'u');
         }
       }
@@ -105,12 +114,12 @@ service cloud.firestore {
       // bed, wake: string <= 16 (or missing/null)    | sleep.js saveSleepEntry(): 'HH:MM' from <input type=time>
       // quality: number, null or missing             | sleep.js saveSleepEntry(): kept from the old entry (1-5 or null)
       // u: number (or missing)                       | sync.js stamp()
-      // <= 20 keys                                   | sync.js flush(): clean(e) = { bed, wake, quality, u }
+      // <= 21 keys                                   | sync.js flush(): clean(e) = { bed, wake, quality, u } + su
       match /sleep/{day} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && dateOk(day) && (tomb(request.resource.data) || night(request.resource.data));
+        allow create, update: if owner(uid) && dateOk(day) && suOk(request.resource.data) && (tomb(request.resource.data) || night(request.resource.data));
         function night(d) {
-          return d.size() <= 20 && optStr(d, 'bed', 16) && optStr(d, 'wake', 16) && optNum(d, 'quality') && optNum(d, 'u');
+          return d.size() <= 21 && optStr(d, 'bed', 16) && optStr(d, 'wake', 16) && optNum(d, 'quality') && optNum(d, 'u');
         }
       }
 
@@ -124,12 +133,12 @@ service cloud.firestore {
       // start, end: string <= 16                     | 'HH:MM' from <input type=time>
       // done: bool, color: string <= 16 (or missing) | dashboard.js: done toggle, PLAN_COLORS
       // u: number (or missing)                       | sync.js stamp()
-      // <= 20 keys                                   | sync.js flush(): clean(b) = { day, title, start, end, done, color, u }
+      // <= 21 keys                                   | sync.js flush(): clean(b) = { day, title, start, end, done, color, u } + su
       match /plan/{blockId} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && idOk(blockId) && (tomb(request.resource.data) || block(request.resource.data));
+        allow create, update: if owner(uid) && idOk(blockId) && suOk(request.resource.data) && (tomb(request.resource.data) || block(request.resource.data));
         function block(d) {
-          return d.size() <= 20 && d.get('day', null) is string && dateOk(d.day)
+          return d.size() <= 21 && d.get('day', null) is string && dateOk(d.day)
             && d.get('title', null) is string && d.title.size() <= 500
             && d.get('start', null) is string && d.start.size() <= 16 && d.get('end', null) is string && d.end.size() <= 16
             && (d.get('done', null) == null || d.done is bool) && optStr(d, 'color', 16) && optNum(d, 'u');
@@ -143,17 +152,18 @@ service cloud.firestore {
       // u: number                                    | sync.js flush(): u: d.u || now()
       // focus, brk, other, blocks: number/null/none  | analytics.js emptyDay() / trackState() (seconds; NaN arrives as null)
       // sessions: list <= 2000 (or missing/null)     | analytics.js trackState(): one record per session that day
-      // <= 40 keys                                   | the day object as stored by analytics.js
-      // (delete)                                     | sync.js flush() for a removed day, clearDays(), deleteCloudData()
+      // deleted: true (or missing)                  | sync.js flush() for a removed day, clearDays(): { date, device, u, deleted, su }
+      // <= 41 keys                                   | the day object as stored by analytics.js + su
+      // (delete)                                     | deleteCloudData(); pruneCloudTombs() for markers older than 90 days
       match /days/{dayId} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && day(dayId, request.resource.data);
+        allow create, update: if owner(uid) && suOk(request.resource.data) && day(dayId, request.resource.data);
         function day(id, d) {
           return id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}__[A-Za-z0-9_-]{1,64}$')
-            && d.size() <= 40 && d.get('date', null) is string && d.get('device', null) is string
+            && d.size() <= 41 && d.get('date', null) is string && d.get('device', null) is string
             && id == d.date + '__' + d.device && d.get('u', null) is number
             && optNum(d, 'focus') && optNum(d, 'brk') && optNum(d, 'other') && optNum(d, 'blocks')
-            && optList(d, 'sessions', 2000);
+            && optList(d, 'sessions', 2000) && (d.get('deleted', null) == null || d.deleted == true);
         }
       }
 
@@ -162,10 +172,10 @@ service cloud.firestore {
       // id 'settings' only                           | sync.js flush(): col('meta').doc('settings')
       // goal: number                                 | sync.js flush(): goal: focusGoalMin (score.js)
       // u: number (or missing)                       | sync.js flush(): u: metaU || now()
-      // <= 10 keys                                   | { goal, u }
+      // <= 11 keys                                   | { goal, u, su }
       match /meta/{docId} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && docId == 'settings' && request.resource.data.size() <= 10
+        allow create, update: if owner(uid) && docId == 'settings' && suOk(request.resource.data) && request.resource.data.size() <= 11
           && request.resource.data.get('goal', null) is number && optNum(request.resource.data, 'u');
       }
 

@@ -229,7 +229,7 @@ const Sync = (() => {
   let sdkPromise = null;
   let unsubs = [];
   let firstLoaded = {};
-  let remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };
+  let remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };   // the cloud's "u" per doc
   let flushTimer = null, flushing = false;
   let state = 'off', lastSynced = 0, lastError = '';
   let justSignedIn = false;   // show the welcome message only right after pressing Sign in
@@ -267,6 +267,74 @@ const Sync = (() => {
   const col = name => db.collection(`users/${user.uid}/${name}`);
   const clean = o => JSON.parse(JSON.stringify(o));   // Firestore rejects undefined values
 
+  // ---------------------------------------------------------------- reading only what changed
+  // Every write also carries "su", the time Firestore stored it (set by the server, so device
+  // clocks don't matter). "u" (the device's edit time) still decides which copy wins; "su" only
+  // answers "what changed since I last looked". Per account and per collection, each device keeps
+  // its high-water mark (the newest su it has received) and the cloud's "u" for every doc
+  // (remoteU: queueLocalNewer needs it to see what this device has that the cloud doesn't). On the
+  // next app open it listens to docs with su >= mark only, instead of the user's whole history.
+  //
+  // - ">=", not ">": the mark is kept in whole milliseconds and Firestore's times are finer, so a
+  //   doc in the mark's millisecond is read again rather than risk skipping one. Reading a doc
+  //   twice is harmless: onSnap only takes a copy whose "u" is newer than this device's.
+  // - Nothing can land below a mark already seen: commit times only move forward, and a snapshot
+  //   holds every matching doc committed before it.
+  // - Our own writes come back first as pending, with su not filled in yet; those are skipped
+  //   (as before) and don't move the mark. Once the server accepts the write the doc comes back
+  //   with its real su, which moves the mark past it. Pending values are never estimated.
+  // - The mark only moves on snapshots from the server (not from the SDK's memory cache).
+  //
+  // Full read (the whole collection, as before) when this device has no mark for this account:
+  // first sign-in here, another account, after "Delete my cloud data", and also once every 30
+  // days, which rebuilds remoteU (dropping docs pruned elsewhere) and is a safety net.
+  //
+  // Migration: docs written before this change have no "su", and a where('su') query never
+  // returns them. They aren't rewritten: every device starts with no mark (the saved state is new),
+  // so its first read after updating is a full read that gets all of them, old or new. After that
+  // it only needs changed docs, and every changed doc has an su. The one gap: a device still
+  // running an old cached copy of the app writes docs without su, which updated devices only see
+  // once it updates and rewrites them, or at their next 30-day full read. cloud/firestore.rules
+  // says how to make su required once old copies are gone.
+  //
+  // Firestore's own IndexedDB cache (enablePersistence) is left off: this app already keeps its
+  // own copy in localStorage and only needs the changes. The cache would be a second full copy of
+  // the account on the device, its queued offline writes would replay alongside the app's own
+  // retries, and an account switch or "Delete my cloud data" would also have to clear it.
+  const SYNC_KINDS = ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'];
+  const FULL_EVERY = 30 * 864e5;
+  const deltaKey = kind => 'pomodoro-sync-delta-' + kind;   // { uid, mark, full, u }
+  let delta = {};      // kind -> { mark, full } for the signed-in account (missing: full read next)
+  let fullRead = {};   // kind -> listening to the whole collection, its server snapshot not seen yet
+  // Where this device's next read of a collection starts: a mark (ms), or null for a full read
+  const deltaFrom = (d, t) => (d && typeof d.mark === 'number' && t - (d.full || 0) <= FULL_EVERY ? d.mark : null);
+  // A doc's su in ms (a Firestore Timestamp; missing on docs from before su, or still pending)
+  const suOf = data => (data && data.su && typeof data.su.toMillis === 'function' ? data.su.toMillis() : null);
+  function loadDelta(uid) {
+    delta = {}; fullRead = {};
+    remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };
+    SYNC_KINDS.forEach(kind => {
+      const s = read(deltaKey(kind), null);
+      if (!s || s.uid !== uid || typeof s.mark !== 'number') return;   // another account's, or none
+      delta[kind] = { mark: s.mark, full: s.full || 0 };
+      if (kind !== 'meta' && s.u && typeof s.u === 'object') remoteU[kind] = s.u;
+    });
+  }
+  // Not safeSetItem: this is only a cache of the cloud, and its failing isn't the user's data
+  // failing to save. Mark and remoteU go in one value, so they always match each other.
+  function saveDelta(kind) {
+    if (!user || !delta[kind]) return;
+    const v = { uid: user.uid, mark: delta[kind].mark, full: delta[kind].full };
+    if (kind !== 'meta') v.u = remoteU[kind];
+    try { localStorage.setItem(deltaKey(kind), JSON.stringify(v)); }
+    catch (e) { try { localStorage.removeItem(deltaKey(kind)); } catch (e2) {} }   // full read next time
+  }
+  function forgetDelta() {
+    delta = {};
+    SYNC_KINDS.forEach(kind => { try { localStorage.removeItem(deltaKey(kind)); } catch (e) {} });
+  }
+  const serverTime = () => fb.firestore.FieldValue.serverTimestamp();
+
   async function signIn() {
     try {
       await loadSdk();
@@ -302,7 +370,7 @@ const Sync = (() => {
     write(LS.enabled, true);
     write(LS.uid, u.uid);
     firstLoaded = {};
-    remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };
+    loadDelta(u.uid);   // remoteU and marks this device saved for this account, if any
     setState('syncing');
     listen();
     db.collection(`users/${u.uid}/devices`).doc(deviceId).set({ name: deviceName, lastSeen: now() }).catch(() => {});
@@ -326,7 +394,14 @@ const Sync = (() => {
       retryMs = Math.min(retryMs ? retryMs * 2 : 5000, 300000);
       retryTimer = setTimeout(listen, retryMs);
     };
-    unsubs = ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].map(kind => col(kind).onSnapshot(s => onSnap(kind, s), err));
+    // only what changed since this device last looked, or everything (see "reading only what changed")
+    const t = now();
+    unsubs = SYNC_KINDS.map(kind => {
+      const from = deltaFrom(delta[kind], t);
+      fullRead[kind] = from === null;
+      const q = from === null ? col(kind) : col(kind).where('su', '>=', fb.firestore.Timestamp.fromMillis(from));
+      return q.onSnapshot(s => onSnap(kind, s), err);
+    });
   }
 
   // Signed in with a different account than the one this device last synced with.
@@ -420,12 +495,21 @@ const Sync = (() => {
     const cut = now() - TOMB_MAX_AGE;
     retryMs = 0;
     if (listenFailed) { listenFailed = false; setState('synced'); }
+    // A full read's first snapshot from the server holds every doc: remoteU starts again from it,
+    // so docs deleted from the cloud meanwhile (pruned markers) drop out. A first snapshot from the
+    // SDK's memory cache (offline) is empty and changes nothing; the server one follows.
+    const fromServer = !(snap.metadata && snap.metadata.fromCache);
+    if (fromServer && fullRead[kind] && kind !== 'meta') remoteU[kind] = {};
+    let top = null;   // the newest su in this snapshot
     applying = true;
     try {
       snap.docChanges().forEach(ch => {
         const doc = ch.doc;
-        if (doc.metadata && doc.metadata.hasPendingWrites) return;   // our own write echoing back
-        const data = doc.data() || {};
+        if (doc.metadata && doc.metadata.hasPendingWrites) return;   // our own write echoing back (its su isn't set yet)
+        const data = { ...(doc.data() || {}) };
+        const su = suOf(data);
+        if (su !== null && (top === null || su > top)) top = su;
+        delete data.su;   // the cloud's bookkeeping, not part of the item
         if (kind === 'meta') {
           if (doc.id === 'settings' && data.u > metaU && data.goal) {
             metaU = data.u; write(LS.metaU, metaU);
@@ -437,17 +521,22 @@ const Sync = (() => {
         }
         if (kind === 'days') {
           const [date, dev] = doc.id.split('__');
+          // A cleared day is a marker { date, device, u, deleted: true } rather than a deleted doc,
+          // so a device that only reads what changed still hears of it ("removed" is only sent for
+          // docs the listener already holds). Docs deleted outright still count, for older copies.
+          const gone = ch.type === 'removed' || !!data.deleted;
+          if (data.deleted && (data.u || 0) < cut && ch.type !== 'removed') staleTombs.push(doc.ref);
           if (dev === deviceId) {
             // after "Replace this device's data": take back this device's history in this account
-            if (adoptOwnDays && ch.type !== 'removed' && !store.days[date]) {
+            if (adoptOwnDays && !gone && !store.days[date]) {
               const d = { ...data }; delete d.date; delete d.device;
               store.days[date] = d;
               safeSetItem(STORE_KEY, JSON.stringify(store));
               prev.days[date] = bare(d);
               changed = true;
             }
-            // this device's own history was cleared from another device
-            if (ch.type === 'removed' && store.days[date]) {
+            // this device's own history was cleared from another device (unless studied here since)
+            if (gone && store.days[date] && (ch.type === 'removed' || (store.days[date].u || 0) <= (data.u || 0))) {
               delete store.days[date];
               safeSetItem(STORE_KEY, JSON.stringify(store));
               delete prev.days[date];
@@ -457,7 +546,7 @@ const Sync = (() => {
             return;
           }
           remoteDays[dev] = remoteDays[dev] || {};
-          if (ch.type === 'removed') delete remoteDays[dev][date];
+          if (gone) delete remoteDays[dev][date];
           else { const d = { ...data }; delete d.u; delete d.date; delete d.device; remoteDays[dev][date] = d; }
           changed = true;
           return;
@@ -523,6 +612,16 @@ const Sync = (() => {
       applying = false;
     }
     if (staleTombs.length) { clearTimeout(pruneTimer); pruneTimer = setTimeout(pruneCloudTombs, 5000); }
+
+    // Move the high-water mark, after this snapshot's items are saved above (so a mark on disk
+    // never runs ahead of the data). A full read with no su anywhere (all docs from before su)
+    // starts at 0: from then on every doc that changes has an su >= 0.
+    if (fromServer && (fullRead[kind] || delta[kind])) {
+      const d = delta[kind] || (delta[kind] = { mark: 0, full: 0 });
+      if (fullRead[kind]) { d.full = now(); fullRead[kind] = false; }
+      if (top !== null && top > d.mark) d.mark = top;
+      saveDelta(kind);
+    }
 
     if (!firstLoaded[kind]) {
       firstLoaded[kind] = true;
@@ -620,7 +719,7 @@ const Sync = (() => {
       const d = store.days[date];
       const ref = col('days').doc(`${date}__${deviceId}`);
       if (d) ops.push(['set', ref, { ...clean(d), date, device: deviceId, u: d.u || now() }]);
-      else ops.push(['delete', ref]);
+      else ops.push(['set', ref, { date, device: deviceId, u: now(), deleted: true }]);   // a marker, so delta readers hear of it
     });
     if (dirty.meta) ops.push(['set', col('meta').doc('settings'), { goal: focusGoalMin, u: metaU || now() }]);
     if (!ops.length) { setState('synced'); return; }
@@ -635,7 +734,8 @@ const Sync = (() => {
     try {
       for (let i = 0; i < ops.length; i += 400) {   // Firestore batches hold up to 500 writes
         const b = db.batch();
-        ops.slice(i, i + 400).forEach(([op, ref, data]) => (op === 'set' ? b.set(ref, data) : b.delete(ref)));
+        // su: the server's time of this write, for "what changed since" (see listen())
+        ops.slice(i, i + 400).forEach(([op, ref, data]) => (op === 'set' ? b.set(ref, { ...data, su: serverTime() }) : b.delete(ref)));
         await b.commit();
       }
       lastSynced = now();
@@ -664,11 +764,16 @@ const Sync = (() => {
     dirty.days.clear();
     if (!user) return;
     try {
+      // deletion markers, not deletes, so devices that only read changes see the clear too
       const snap = await col('days').get();
-      const refs = snap.docs.map(d => d.ref);
-      for (let i = 0; i < refs.length; i += 400) {
+      const t = now();
+      const live = snap.docs.filter(d => !(d.data() || {}).deleted);
+      for (let i = 0; i < live.length; i += 400) {
         const b = db.batch();
-        refs.slice(i, i + 400).forEach(r => b.delete(r));
+        live.slice(i, i + 400).forEach(d => {
+          const [date, device] = d.id.split('__');
+          b.set(d.ref, { date, device, u: t, deleted: true, su: serverTime() });
+        });
         await b.commit();
       }
     } catch (e) { setState('error', e.message || String(e)); }
@@ -689,6 +794,7 @@ const Sync = (() => {
       clearTimeout(flushTimer); flushTimer = null;
       clearTimeout(retryTimer); retryTimer = null;
       unsubs.forEach(f => f()); unsubs = [];   // stop listening first, so the deletions don't touch this device
+      forgetDelta();   // if this fails and syncing resumes, it starts with a full read
       if (typeof Push !== 'undefined') await Push.forget();
       if (typeof ClaudeStatus !== 'undefined') ClaudeStatus.onAuth(null, null);   // stop reading the robot doc
       for (const kind of CLOUD_KINDS) {
@@ -877,6 +983,7 @@ const Sync = (() => {
   return {
     start, stamp, stampMeta, mergedDay, mergeClips, allDayKeys, clearDays, signIn, signOut, flush, deleteCloudData, restoreBackup,
     prefetch: () => loadSdk().catch(() => {}),
+    _deltaFrom: deltaFrom,   // for sync-tests.html
     get signedIn() { return !!user; },
     get deviceId() { return deviceId; },
     get deviceName() { return deviceName; },
