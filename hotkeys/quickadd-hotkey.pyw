@@ -2,7 +2,7 @@
 # behind other windows:
 #   Ctrl+Space  a small "Add a task" window at the top centre of the screen the mouse is on
 #               (Ctrl+Space again or Esc hides it)
-#   Ctrl+0      a small timer at the top right of the main screen (only Ctrl+0 hides it). It
+#   Ctrl+0      a small timer at the top left of the main screen (only Ctrl+0 hides it). It
 #               shows the session running in the app, or lets you start one.
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
@@ -42,7 +42,7 @@ kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 # 100%-scale pixels (the window adds Chrome's frame: about 7 on each side, 29 on top)
 WINDOWS = {
     'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (480, 92), 'corner': 'top'},
-    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'topright'},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'topleft'},
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
@@ -231,7 +231,7 @@ def window_scale(hwnd):
 
 
 def place(hwnd, monitor, kind):
-    """At the top centre (or top right) of that screen."""
+    """At the top centre (or top left) of that screen."""
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
@@ -240,8 +240,8 @@ def place(hwnd, monitor, kind):
     pw, ph = page_size(kind, scale)
     ml, mt, mr, mb = margins(hwnd, scale)
     w, h = pw + ml + mr, ph + mt + mb
-    if WINDOWS[kind]['corner'] == 'topright':
-        x = work.right - w - round(GAP * scale)
+    if WINDOWS[kind]['corner'] == 'topleft':
+        x = work.left + round(GAP * scale)
     else:
         x = work.left + (work.right - work.left - w) // 2
     y = work.top + round(GAP * scale)
