@@ -262,7 +262,8 @@ function onEvent(name) {
   Notify.event(name);   // system notification if the app is in the background, message if not
 }
 
-function askNotificationPermission() { Notify.ask(); }
+// on a click that starts a session: alerts, and pausing when the computer sleeps (localtimer.js)
+function askNotificationPermission() { Notify.ask(); LocalTimer.askLockPermission(); }
 
 // ---------------------------------------------------------------- UI
 const PHASES = {

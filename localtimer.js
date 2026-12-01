@@ -124,26 +124,57 @@ const LocalTimer = (() => {
     go('GETREADY', now);
   }
 
-  // The computer was asleep (lid closed, sleep, hibernate): a running session is paused as of
-  // when it went to sleep, instead of carrying on without you. Sleep shows up as the clock
-  // jumping between two checks; a minimised window is still checked at least once a minute,
-  // so a gap of over 2 minutes means the computer wasn't running.
+  // The computer went to sleep (lid closed, sleep, hibernate): a running session is paused as
+  // of then, instead of carrying on without you. Two ways to tell:
+  //  - The screen locks (watchLock). Windows locks as it goes to sleep, and on laptops with
+  //    Modern Standby that's the only sign: Chrome keeps running while the computer sleeps.
+  //  - The clock jumps between two checks (checkSleep), on computers that stop completely.
+  //    A minimised window is still checked at least once a minute, so a gap of over
+  //    2 minutes means the computer wasn't running.
+  // Locking the screen yourself (Win+L) pauses it too: you've left the desk.
+
+  // Pause a running session as of `at`; false if there was nothing to pause
+  function pauseAsOf(at) {
+    if (!active() || remote()) return false;
+    advance(at);   // where the session was at that moment
+    if (s.st === 'GETREADY') { s.pausedFrom = 'FOCUS'; s.pausedLeft = s.focus * 60000; }
+    else if (s.st === 'FOCUS' || s.st === 'REST') { s.pausedFrom = s.st; s.pausedLeft = Math.max(0, s.phaseEnd - at); }
+    else return false;
+    s.st = 'PAUSED';
+    s.changed = Date.now();
+    save();
+    if (typeof LiveSync !== 'undefined') LiveSync.publish(s);
+    emit();
+    return true;
+  }
+  const say = text => { if (typeof toast === 'function') toast(text); };
+
   const SLEEP_GAP_MS = 120000;
   let lastAlive = 0;
   function checkSleep(now) {
     const before = lastAlive;
     lastAlive = now;
-    if (!before || now - before < SLEEP_GAP_MS || remote()) return;
-    advance(before);   // where the session was when the computer went to sleep
-    if (s.st === 'GETREADY') { s.pausedFrom = 'FOCUS'; s.pausedLeft = s.focus * 60000; }
-    else if (s.st === 'FOCUS' || s.st === 'REST') { s.pausedFrom = s.st; s.pausedLeft = Math.max(0, s.phaseEnd - before); }
-    else return;
-    s.st = 'PAUSED';
-    s.changed = Date.now();
-    save();
-    if (typeof LiveSync !== 'undefined') LiveSync.publish(s);
-    emit(now);
-    if (typeof toast === 'function') toast('Paused while your computer was asleep');
+    if (before && now - before >= SLEEP_GAP_MS && pauseAsOf(before)) say('Paused while your computer was asleep');
+  }
+
+  // Chrome's Idle Detection tells the page when the screen locks. It needs permission,
+  // asked for when you start a session (askLockPermission, from a click).
+  let idle = null, pausedByLock = false;
+  async function watchLock() {
+    if (idle || !('IdleDetector' in window)) return;
+    try {
+      if ((await navigator.permissions.query({ name: 'idle-detection' })).state !== 'granted') return;
+      idle = new IdleDetector();
+      idle.addEventListener('change', () => {
+        if (idle.screenState === 'locked') { if (pauseAsOf(Date.now())) pausedByLock = true; }
+        else if (pausedByLock) { pausedByLock = false; say('Paused while your computer was asleep or locked'); }
+      });
+      await idle.start({ threshold: 60000 });   // the shortest allowed; only screenState is used
+    } catch (e) { idle = null; }
+  }
+  async function askLockPermission() {
+    if (idle || !('IdleDetector' in window)) return;
+    try { if (await IdleDetector.requestPermission() === 'granted') watchLock(); } catch (e) {}   // no click to ask from
   }
 
   function command(line) {
@@ -236,11 +267,13 @@ const LocalTimer = (() => {
     timer = setInterval(tick, 250);
     // catch up immediately when the tab/app comes back to the foreground
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+    watchLock();
   }
 
   return {
     command,
     start: startTicking,
+    askLockPermission,
     announce: () => emit(),
     busy: () => inSession() && !remote(),
     adopt,
