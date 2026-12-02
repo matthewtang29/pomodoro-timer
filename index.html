@@ -22,7 +22,7 @@
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.12.01a">
+<link rel="stylesheet" href="style.css?v=2026.12.02a">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -413,14 +413,21 @@
         <button type="button" id="calToday" class="small">Today</button>
         <button type="button" id="calNext" class="icon-btn" aria-label="Next month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
-      <div class="seg push" role="group" aria-label="Calendar shows">
+      <div class="seg push" role="group" aria-label="Calendar view">
+        <button type="button" data-calview="month" aria-pressed="true">Month</button>
+        <button type="button" data-calview="year" aria-pressed="false">Year</button>
+        <button type="button" data-calview="timeline" aria-pressed="false">Timeline</button>
+      </div>
+      <div class="seg" id="calModeSeg" role="group" aria-label="Calendar shows">
         <button type="button" data-calmode="both" aria-pressed="true">Both</button>
         <button type="button" data-calmode="score" aria-pressed="false">Productivity</button>
         <button type="button" data-calmode="mood" aria-pressed="false">Day rating</button>
       </div>
     </header>
     <div class="cal-grid" id="calGrid"></div>
-    <div class="cal-legends">
+    <div class="cal-year" id="calYear" hidden></div>
+    <div class="tl" id="calTimeline" hidden></div>
+    <div class="cal-legends" id="calLegends">
       <div class="cal-legend" id="legendMood"><span>Number on the left = day rating</span></div>
       <div class="cal-legend"><span><i class="legend-imp"></i>Green outline = important day</span></div>
       <div class="cal-legend" id="legendScore"><span>Number on the right = productivity score</span></div>
@@ -608,27 +615,27 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.12.01a"></script>
-<script src="claudestatus.js?v=2026.12.01a"></script>
-<script src="app.js?v=2026.12.01a"></script>
-<script src="localtimer.js?v=2026.12.01a"></script>
-<script src="notify.js?v=2026.12.01a"></script>
-<script src="score.js?v=2026.12.01a"></script>
-<script src="analytics.js?v=2026.12.01a"></script>
-<script src="tasks.js?v=2026.12.01a"></script>
-<script src="calendar.js?v=2026.12.01a"></script>
-<script src="journal.js?v=2026.12.01a"></script>
-<script src="journalvideo.js?v=2026.12.01a"></script>
-<script src="habits.js?v=2026.12.01a"></script>
-<script src="sleep.js?v=2026.12.01a"></script>
-<script src="dashboard.js?v=2026.12.01a"></script>
-<script src="points.js?v=2026.12.01a"></script>
-<script src="sync.js?v=2026.12.01a"></script>
-<script src="livesync.js?v=2026.12.01a"></script>
-<script src="push.js?v=2026.12.01a"></script>
-<script src="theme.js?v=2026.12.01a"></script>
-<script src="shortcuts.js?v=2026.12.01a"></script>
-<script src="minitimer.js?v=2026.12.01a"></script>
-<script src="main.js?v=2026.12.01a"></script>
+<script src="boardsync.js?v=2026.12.02a"></script>
+<script src="claudestatus.js?v=2026.12.02a"></script>
+<script src="app.js?v=2026.12.02a"></script>
+<script src="localtimer.js?v=2026.12.02a"></script>
+<script src="notify.js?v=2026.12.02a"></script>
+<script src="score.js?v=2026.12.02a"></script>
+<script src="analytics.js?v=2026.12.02a"></script>
+<script src="tasks.js?v=2026.12.02a"></script>
+<script src="calendar.js?v=2026.12.02a"></script>
+<script src="journal.js?v=2026.12.02a"></script>
+<script src="journalvideo.js?v=2026.12.02a"></script>
+<script src="habits.js?v=2026.12.02a"></script>
+<script src="sleep.js?v=2026.12.02a"></script>
+<script src="dashboard.js?v=2026.12.02a"></script>
+<script src="points.js?v=2026.12.02a"></script>
+<script src="sync.js?v=2026.12.02a"></script>
+<script src="livesync.js?v=2026.12.02a"></script>
+<script src="push.js?v=2026.12.02a"></script>
+<script src="theme.js?v=2026.12.02a"></script>
+<script src="shortcuts.js?v=2026.12.02a"></script>
+<script src="minitimer.js?v=2026.12.02a"></script>
+<script src="main.js?v=2026.12.02a"></script>
 </body>
 </html>
