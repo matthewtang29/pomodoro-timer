@@ -204,7 +204,7 @@ const LocalTimer = (() => {
     else if ((m = cmd.match(/^START\s+(\d+)\s+(\d+)\s+(\d+)$/))) {
       const [f, b, c] = m.slice(1).map(Number);
       if (inSession()) err('BUSY');
-      else if (f < 1 || f > 99 || b < 1 || b > 99 || c < 1 || c > 20) err('RANGE');
+      else if (f < 1 || f > 180 || b < 1 || b > 180 || c < 1 || c > 20) err('RANGE');
       else start(false, f, b, c);
     }
     else if (cmd === 'PAUSE') {

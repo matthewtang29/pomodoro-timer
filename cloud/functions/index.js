@@ -108,13 +108,13 @@ const KNOWN_STATES = [...SCHEDULING_STATES, 'PAUSED', 'CONTINUE', 'ENDED', 'EXIT
 const DAY_MS = 864e5;
 
 // Is s a session state the app could have written, close enough to now to act on?
-// Limits match the app: focus and break 1–99 minutes, 0–20 cycles (0 = auto mode).
+// Limits match the app: focus and break 1–180 minutes, 0–20 cycles (0 = auto mode).
 function validState(s, now) {
   if (!s || typeof s !== 'object' || !KNOWN_STATES.includes(s.st)) return false;
   const inRange = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
   const near = v => Number.isFinite(v) && Math.abs(v - now) <= DAY_MS;
   const optCount = v => v == null || inRange(v, 0, 1e6);
-  if (!inRange(s.focus, 1, 99) || !inRange(s.brk, 1, 99) || !inRange(s.cycles, 0, 20)) return false;
+  if (!inRange(s.focus, 1, 180) || !inRange(s.brk, 1, 180) || !inRange(s.cycles, 0, 20)) return false;
   if (!inRange(s.cycle, 0, 1000)) return false;   // auto mode counts cycles up with no set end
   if (!optCount(s.done) || !optCount(s.total)) return false;
   // the end of the current phase (or of the short screen between phases)

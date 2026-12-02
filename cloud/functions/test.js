@@ -105,7 +105,7 @@ async function main() {
     check('get ready: focus starts at phaseEnd', a.length === 1 && a[0].at === NOW + 6000 + 25 * MIN, a);
   }
   {
-    const a = upcomingAlerts(session({ focus: 99, brk: 99, cycles: 20 }));
+    const a = upcomingAlerts(session({ focus: 180, brk: 180, cycles: 20 }));
     check('largest custom session stays under the 60-task cap', a.length === 39 && a.length <= 60, a.length);
   }
 
@@ -181,6 +181,7 @@ async function main() {
   check('valid: break', validState(session({ st: 'REST', phaseEnd: NOW + 3 * MIN }), NOW));
   check('valid: focus-done screen uses screenEnd', validState(session({ st: 'FOCUS_DONE', phaseEnd: 0, screenEnd: NOW + 2000 }), NOW));
   check('valid: paused (no phaseEnd needed)', validState(session({ st: 'PAUSED', phaseEnd: 0, pausedLeft: MIN }), NOW));
+  check('valid: 3-hour focus and break', validState(session({ focus: 180, brk: 180 }), NOW));
   // physical timer state, as livesync.js physical() builds it
   check('valid: physical timer', validState({
     kind: 'device', owner: 'dev1', changed: NOW, auto: false, focus: 30, brk: 10, cycles: 6, cycle: 2, done: 1, total: 30,
@@ -190,7 +191,7 @@ async function main() {
     'unknown state': session({ st: 'HACKED' }),
     'missing state': session({ st: undefined }),
     'focus 0': session({ focus: 0 }),
-    'focus 100': session({ focus: 100 }),
+    'focus 181': session({ focus: 181 }),
     'focus as text': session({ focus: '25' }),
     'break 0': session({ brk: 0 }),
     'break 1000': session({ brk: 1000 }),

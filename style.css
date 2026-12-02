@@ -524,12 +524,12 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 /* year view: twelve small months, three across */
 /* four across, three down; day size follows the window height so all twelve fit without scrolling */
 .cal-year {
-  --cyd: clamp(16px, calc((100vh - 290px) / 18), 26px);
+  --cyd: 26px;   /* calendar.js fitCalYear() shrinks it to fit the window */
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 28px; padding: 0 2px;
 }
 .cal-year[hidden], .tl[hidden] { display: none; }
 .cy-month { min-width: 0; }
-.cy-name { height: auto; padding: 0 0 4px; border: 0; background: none; font-size: 17px; font-weight: 600; color: var(--text); letter-spacing: -.01em; }
+.cy-name { height: auto; padding: 0 0 4px; border: 0; background: none; font-size: clamp(13px, calc(var(--cyd) * .65), 17px); font-weight: 600; color: var(--text); letter-spacing: -.01em; }
 .cy-name:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .cy-name.cur { color: var(--accent-soft); }
 .cy-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 0; text-align: center; }
@@ -543,7 +543,6 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 .cy-day.important { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .cy-day.due::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--faint); }
 .cy-day.today.due::after { background: var(--accent-text); }
-@media (max-width: 860px) { .cal-year { grid-template-columns: repeat(3, minmax(0, 1fr)); --cyd: 26px; gap: 24px 24px; } }
 @media (max-width: 720px) { .cal-year { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; } }
 @media (max-width: 420px) { .cal-year { grid-template-columns: minmax(0, 1fr); } }
 

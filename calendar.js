@@ -95,7 +95,26 @@ function renderCalYear() {
     mon.append(grid);
     box.append(mon);
   }
+  fitCalYear();
 }
+
+// Shrink the day circles until all twelve months fit between the header and the bottom
+// of the window (and each month fits its column). Runs after render and on resize.
+function fitCalYear() {
+  const box = $('calYear');
+  if (box.hidden || !box.firstChild) return;
+  const cols = getComputedStyle(box).gridTemplateColumns.split(' ').length;
+  if (cols < 4) { box.style.removeProperty('--cyd'); return; }   // phones: 2 or 1 across, scrolling is fine
+  const colW = box.querySelector('.cy-grid').clientWidth;
+  const room = window.innerHeight - box.getBoundingClientRect().top - 16;
+  let d = Math.min(28, Math.floor(colW / 7));
+  box.style.setProperty('--cyd', d + 'px');
+  while (d > 12 && box.scrollHeight > room) {
+    d -= 1;
+    box.style.setProperty('--cyd', d + 'px');
+  }
+}
+window.addEventListener('resize', () => { if (calView === 'year' && !$('calView').hidden) fitCalYear(); });
 
 // ----------------------------------------------------------------- timeline view
 // The year from January to December with a few big goals, each spanning one month or a
