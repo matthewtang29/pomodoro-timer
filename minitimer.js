@@ -1,7 +1,7 @@
 // ================================================================= MINI TIMER (Ctrl+0)
 // ./?popup=timer is a small always-on-top window of its own, shown and hidden by the global
 // Ctrl+0 hotkey (hotkeys/quickadd-hotkey.pyw keeps it above other windows). Before a session:
-// pick Classic / Deep / Custom and press Start. During one: alarm-clock digits, Pause, Exit.
+// pick Classic / Deep / Exam and press Start. During one: alarm-clock digits, Pause, Exit.
 //
 // The timer itself runs in the app window (LocalTimer). This window only shows it, from the
 // state LocalTimer saves in localStorage, and sends button presses to the app window. With
@@ -20,7 +20,7 @@ const MiniTimer = (() => {
   const LOADED = Date.now();
   const STATE_KEY = 'pomodoro-local-timer';   // saved by LocalTimer (localtimer.js)
   const MODE_KEY = 'pomegranate-mini-mode';
-  const PRESETS = { classic: [25, 5, 4], deep: [50, 10, 3] };
+  const PRESETS = { classic: [25, 5, 4], deep: [50, 10, 3], exam: [150, 30, 2] };   // same as the Timer page
   const IN_SESSION = ['GETREADY', 'FOCUS', 'REST', 'PAUSED', 'FOCUS_DONE', 'CHECKPOINT', 'CONTINUE'];
 
   let mode = 'classic';
@@ -103,8 +103,6 @@ const MiniTimer = (() => {
         : s.st === 'REST' || s.st === 'PAUSED' ? s.brk * 60 : 0;
       $('mtBar').style.transform = `scaleX(${total ? Math.max(0, Math.min(1, secs / total)) : 0})`;
     } else {
-      const [f, b, c] = customSettings();
-      $('mtCustom').textContent = `${f}/${b} × ${c}`;
       document.querySelectorAll('#mtModes [data-mode]').forEach(btn => btn.setAttribute('aria-checked', String(btn.dataset.mode === mode)));
     }
 
@@ -200,7 +198,7 @@ const MiniTimer = (() => {
   }
 
   function init() {
-    try { if (PRESETS[localStorage.getItem(MODE_KEY)] || localStorage.getItem(MODE_KEY) === 'custom') mode = localStorage.getItem(MODE_KEY); } catch (e) {}
+    try { if (PRESETS[localStorage.getItem(MODE_KEY)]) mode = localStorage.getItem(MODE_KEY); } catch (e) {}
     $('miniTimer').hidden = false;
     blockZoom();
     matchFrameColour();
