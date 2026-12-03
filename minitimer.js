@@ -85,6 +85,15 @@ const MiniTimer = (() => {
     return 'Break over';
   }
 
+  // "d FOCUS 1796... 0 0 25 5 1 4 0": theme, then what project() needs (quickadd-hotkey.pyw reads it)
+  function sessionTag(s) {
+    const t = document.documentElement.dataset.theme;
+    const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    const n = v => Math.round(+v || 0);
+    return [dark ? 'd' : 'l', s.st, n(s.phaseEnd), n(s.pausedLeft), n(s.screenEnd), n(s.focus), n(s.brk),
+            n(s.cycle), n(s.cycles), s.auto ? 1 : 0].join(' ');
+  }
+
   function render() {
     const now = Date.now();
     const raw = savedState();
@@ -106,10 +115,12 @@ const MiniTimer = (() => {
       document.querySelectorAll('#mtModes [data-mode]').forEach(btn => btn.setAttribute('aria-checked', String(btn.dataset.mode === mode)));
     }
 
-    // During a session (except "Keep going?", which needs its buttons) the hotkey helper
-    // shrinks this window to its digits until you point at it; the title tells it to.
-    const title = running && s.st !== 'CONTINUE' ? TITLE + ' (mini)' : TITLE;
-    if (document.title !== title && (document.title === TITLE || document.title === TITLE + ' (mini)')) document.title = title;
+    // During a session (except "Keep going?", which needs its buttons) the hotkey helper hides
+    // this window and draws just the digits itself, smaller than Chrome allows a window to be,
+    // until you point at them. The title tells it the session as saved, and it counts down on
+    // its own: a hidden page only gets to run about once a minute.
+    const title = running && s.st !== 'CONTINUE' ? `${TITLE} (mini ${sessionTag(raw)})` : TITLE;
+    if (document.title !== title && (document.title === TITLE || document.title.startsWith(TITLE + ' (mini'))) document.title = title;
 
     const cont = running && s.st === 'CONTINUE';
     const paused = running && s.st === 'PAUSED';

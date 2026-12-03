@@ -4,8 +4,9 @@
 #               (Ctrl+Space again or Esc hides it)
 #   Ctrl+0      a small timer at the top middle of the main screen (only Ctrl+0 hides it). It
 #               shows the session running in the app, or lets you start one.
-# While a session runs the timer shrinks to just its digits; pointing at it brings the whole
-# window back, a little bigger, smoothly (hover_loop). The Add a task window doesn't animate.
+# While a session runs only its digits show, small, drawn by this script (Pill); pointing at them
+# brings the whole timer window, which grows a little, smoothly (hover_loop). The Add a task
+# window doesn't animate.
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
 # Neither has a title bar or buttons (Chrome's blank strip where the title bar was sits above
@@ -44,11 +45,8 @@ kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 # 100%-scale pixels (the window adds Chrome's frame: about 7 on each side, 29 on top)
 WINDOWS = {
     'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (300, 66), 'corner': 'cursor'},
-    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'top',
-              # digits only, while a session runs (the page's title ends in "(mini)"). Chrome won't
-              # make a window narrower than about 175 of its pixels (this page plus its edges), so
-              # it's that wide, and the page makes the digits big enough to fill it.
-              'mini': (164, 58)},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'top'},
+    # while a session runs, just the digits are shown, drawn here (Pill), not by Chrome
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
@@ -652,14 +650,362 @@ def open_app():
     threading.Thread(target=wait, daemon=True).start()
 
 
+# ------------------------------------------------------------------ the small timer (drawn here)
+# During a session the Chrome timer window is hidden and this draws just its digits: a lot
+# smaller than Chrome lets a window be (about 175 of its pixels wide at the least). Pointing at
+# the digits swaps them for the Chrome window, with its phase, bar and buttons; moving off it
+# swaps back. The page puts the session in its title, " (mini d FOCUS <phaseEnd> ...)"
+# (minitimer.js sessionTag), and this counts down from that itself: a hidden page only runs
+# about once a minute, but it still hears of every change (pause, exit) as it's saved.
+gdiplus = ctypes.WinDLL('gdiplus')
+VP = ctypes.c_void_p
+F = ctypes.c_float
+for fn, args in {
+    'GdiplusStartup': [VP, VP, VP],
+    'GdipCreateBitmapFromScan0': [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, VP, VP],
+    'GdipGetImageGraphicsContext': [VP, VP],
+    'GdipSetSmoothingMode': [VP, ctypes.c_int],
+    'GdipGraphicsClear': [VP, ctypes.c_uint32],
+    'GdipCreateSolidFill': [ctypes.c_uint32, VP],
+    'GdipDeleteBrush': [VP],
+    'GdipCreatePen1': [ctypes.c_uint32, F, ctypes.c_int, VP],
+    'GdipDeletePen': [VP],
+    'GdipCreatePath': [ctypes.c_int, VP],
+    'GdipAddPathArc': [VP, F, F, F, F, F, F],
+    'GdipClosePathFigure': [VP],
+    'GdipFillPath': [VP, VP, VP],
+    'GdipDrawPath': [VP, VP, VP],
+    'GdipDeletePath': [VP],
+    'GdipFillPolygon': [VP, VP, VP, ctypes.c_int, ctypes.c_int],
+    'GdipDeleteGraphics': [VP],
+    'GdipDisposeImage': [VP],
+}.items():
+    getattr(gdiplus, fn).argtypes = args
+gdi32.CreateCompatibleDC.argtypes = [H]
+gdi32.CreateCompatibleDC.restype = H
+gdi32.CreateDIBSection.argtypes = [H, VP, wintypes.UINT, VP, H, wintypes.DWORD]
+gdi32.CreateDIBSection.restype = H
+gdi32.SelectObject.argtypes = [H, H]
+gdi32.SelectObject.restype = H
+gdi32.DeleteObject.argtypes = [H]
+gdi32.DeleteDC.argtypes = [H]
+user32.GetDC.argtypes = [wintypes.HWND]
+user32.GetDC.restype = H
+user32.ReleaseDC.argtypes = [wintypes.HWND, H]
+user32.UpdateLayeredWindow.argtypes = [wintypes.HWND, H, VP, VP, H, VP, wintypes.DWORD, VP, wintypes.DWORD]
+user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.DefWindowProcW.restype = ctypes.c_ssize_t
+user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int,
+                                   ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, H, H, VP]
+user32.CreateWindowExW.restype = wintypes.HWND
+kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+kernel32.GetModuleHandleW.restype = H
+
+WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [('style', wintypes.UINT), ('lpfnWndProc', WNDPROC), ('cbClsExtra', ctypes.c_int),
+                ('cbWndExtra', ctypes.c_int), ('hInstance', H), ('hIcon', H), ('hCursor', H),
+                ('hbrBackground', H), ('lpszMenuName', wintypes.LPCWSTR), ('lpszClassName', wintypes.LPCWSTR)]
+
+
+class GdiplusStartupInput(ctypes.Structure):
+    _fields_ = [('GdiplusVersion', ctypes.c_uint32), ('DebugEventCallback', VP),
+                ('SuppressBackgroundThread', wintypes.BOOL), ('SuppressExternalCodecs', wintypes.BOOL)]
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [('biSize', wintypes.DWORD), ('biWidth', wintypes.LONG), ('biHeight', wintypes.LONG),
+                ('biPlanes', wintypes.WORD), ('biBitCount', wintypes.WORD), ('biCompression', wintypes.DWORD),
+                ('biSizeImage', wintypes.DWORD), ('biXPelsPerMeter', wintypes.LONG), ('biYPelsPerMeter', wintypes.LONG),
+                ('biClrUsed', wintypes.DWORD), ('biClrImportant', wintypes.DWORD)]
+
+
+class BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [('BlendOp', ctypes.c_ubyte), ('BlendFlags', ctypes.c_ubyte),
+                ('SourceConstantAlpha', ctypes.c_ubyte), ('AlphaFormat', ctypes.c_ubyte)]
+
+
+class SIZE(ctypes.Structure):
+    _fields_ = [('cx', wintypes.LONG), ('cy', wintypes.LONG)]
+
+
+class POINTF(ctypes.Structure):
+    _fields_ = [('X', F), ('Y', F)]
+
+
+# The page's alarm-clock digits (app.js SEG, segClockSvg), in its units: a digit is 30 x 54
+SEG_W, SEG_H, SEG_T, SEG_GAP, SEG_COLON = 30, 54, 5.5, 7, 12
+DIGITS = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg']
+
+
+def _segments():
+    h, g, W, Hh = SEG_T / 2, 1.2, SEG_W, SEG_H
+
+    def hor(cy, x1, x2):
+        return [(x1, cy), (x1 + h, cy - h), (x2 - h, cy - h), (x2, cy), (x2 - h, cy + h), (x1 + h, cy + h)]
+
+    def ver(cx, y1, y2):
+        return [(cx, y1), (cx + h, y1 + h), (cx + h, y2 - h), (cx, y2), (cx - h, y2 - h), (cx - h, y1 + h)]
+    return {'a': hor(h, h + g, W - h - g), 'g': hor(Hh / 2, h + g, W - h - g), 'd': hor(Hh - h, h + g, W - h - g),
+            'f': ver(h, h + g, Hh / 2 - g), 'b': ver(W - h, h + g, Hh / 2 - g),
+            'e': ver(h, Hh / 2 + g, Hh - h - g), 'c': ver(W - h, Hh / 2 + g, Hh - h - g)}
+
+
+SEGMENTS = _segments()
+SLANT = 0.10510423526567646   # tan(6°): the page's skewX(-6)
+
+PILL_H, PILL_DIGIT_H, PILL_PAD, PILL_RADIUS, PILL_TOP = 30, 17, 11, 9, 6   # in 100%-scale pixels
+COLOURS = {   # style.css: --bg, --border, --text
+    True: (0x1e211f, 0x333734, 0xe8e6e1),
+    False: (0xfafaf7, 0xe3e0d8, 0x1b1b19),
+}
+
+
+def argb(rgb, alpha):
+    return (round(alpha * 255) << 24) | rgb
+
+
+def session_of(title):
+    """The session the timer page put in its title, or None."""
+    head = WINDOWS['timer']['title'] + ' (mini '
+    if not title.startswith(head) or not title.endswith(')'):
+        return None
+    parts = title[len(head):-1].split()
+    if len(parts) != 10:
+        return None
+    try:
+        nums = [int(x) for x in parts[2:]]
+    except ValueError:
+        return None
+    s = dict(zip(('phaseEnd', 'pausedLeft', 'screenEnd', 'focus', 'brk', 'cycle', 'cycles', 'auto'), nums))
+    s.update(st=parts[1], dark=parts[0] == 'd', auto=bool(s['auto']))
+    return s
+
+
+def project(s, now):
+    """Where the session is now (minitimer.js project()); None once it has finished."""
+    s = dict(s)
+    for _ in range(50):
+        st = s['st']
+        if st == 'GETREADY' and now >= s['phaseEnd']:
+            s['st'] = 'FOCUS'; s['phaseEnd'] += s['focus'] * 60000
+        elif st == 'FOCUS' and now >= s['phaseEnd']:
+            if not s['auto'] and s['cycle'] >= s['cycles']:
+                return None
+            s['st'] = 'REST'; s['phaseEnd'] += 2000 + s['brk'] * 60000
+        elif st == 'FOCUS_DONE' and now >= s['screenEnd']:
+            s['st'] = 'REST'; s['phaseEnd'] = s['screenEnd'] + s['brk'] * 60000
+        elif st == 'REST' and now >= s['phaseEnd']:
+            if s['auto']:
+                s['st'] = 'CONTINUE'; return s
+            s['st'] = 'GETREADY'; s['cycle'] += 1; s['phaseEnd'] += 1500 + 6000
+        elif st == 'CHECKPOINT' and now >= s['screenEnd']:
+            if s['auto']:
+                s['st'] = 'CONTINUE'; return s
+            s['st'] = 'GETREADY'; s['cycle'] += 1; s['phaseEnd'] = s['screenEnd'] + 6000
+        else:
+            return s
+    return s
+
+
+def clock_of(s, now):
+    """What the digits show ("24:58", or "5" while getting ready), or None when it's not one."""
+    p = project(s, now)
+    if not p or p['st'] == 'CONTINUE':
+        return None
+    st = p['st']
+    if st == 'PAUSED':
+        secs = -(-p['pausedLeft'] // 1000)
+    elif st == 'GETREADY':
+        secs = max(0, (p['phaseEnd'] - now) // 1000)
+    elif st in ('FOCUS', 'REST'):
+        secs = max(0, -((now - p['phaseEnd']) // 1000))
+    else:
+        secs = 0
+    return str(secs) if st == 'GETREADY' else f'{secs // 60:02d}:{secs % 60:02d}'
+
+
+class Pill:
+    """The digits window: never takes the keyboard, not on the taskbar, above everything."""
+    def __init__(self):
+        self.hwnd = None
+        self.active = False   # standing in for the Chrome timer (hidden meanwhile)
+        self.drawn = None     # what's on it now: (text, dark, paused, scale)
+        self.rect = (0, 0, 0, 0)
+
+    def create(self):
+        token = ctypes.c_size_t()
+        start = GdiplusStartupInput(1, None, False, False)
+        gdiplus.GdiplusStartup(ctypes.byref(token), ctypes.byref(start), None)
+        self.proc = WNDPROC(self.wndproc)   # kept so it isn't garbage collected
+        inst = kernel32.GetModuleHandleW(None)
+        wc = WNDCLASSW(lpfnWndProc=self.proc, hInstance=inst, lpszClassName='PomegranateSmallTimer')
+        user32.RegisterClassW(ctypes.byref(wc))
+        ex = 0x00000008 | WS_EX_TOOLWINDOW | WS_EX_LAYERED | 0x08000000   # TOPMOST, NOACTIVATE
+        self.hwnd = user32.CreateWindowExW(ex, 'PomegranateSmallTimer', 'Pomegranate timer', 0x80000000,   # WS_POPUP
+                                           0, 0, 1, 1, None, None, inst, None)
+
+    @staticmethod
+    def wndproc(hwnd, msg, wp, lp):
+        if msg == 0x0021:   # WM_MOUSEACTIVATE: a click doesn't take the keyboard
+            return 3        # MA_NOACTIVATE
+        return user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    def over(self, pt):
+        l, t, r, b = self.rect
+        return user32.IsWindowVisible(self.hwnd) and l <= pt.x < r and t <= pt.y < b
+
+    def hide(self):
+        if self.hwnd and user32.IsWindowVisible(self.hwnd):
+            user32.ShowWindow(self.hwnd, SW_HIDE)
+
+    def show(self, text, dark, paused):
+        monitor = main_monitor()
+        scale = monitor_scale(monitor)
+        if self.drawn != (text, dark, paused, scale):
+            self.draw(text, dark, paused, scale, monitor)
+        if not user32.IsWindowVisible(self.hwnd):
+            user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
+            user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+
+    def draw(self, text, dark, paused, scale, monitor):
+        k = PILL_DIGIT_H * scale / SEG_H
+        units = sum(SEG_COLON if ch == ':' else SEG_W + SEG_GAP for ch in text) - SEG_GAP
+        w = round((units + SEG_H * SLANT) * k + 2 * PILL_PAD * scale)
+        h = round(PILL_H * scale)
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
+        user32.GetMonitorInfoW(monitor, ctypes.byref(info))
+        work = info.rcWork
+        x = work.left + (work.right - work.left - w) // 2
+        y = work.top + round(PILL_TOP * scale)
+        self.rect = (x, y, x + w, y + h)
+
+        bmi = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=w, biHeight=-h, biPlanes=1, biBitCount=32)
+        bits = VP()
+        screen = user32.GetDC(None)
+        mem = gdi32.CreateCompatibleDC(screen)
+        dib = gdi32.CreateDIBSection(mem, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+        old = gdi32.SelectObject(mem, dib)
+        bmp, g = VP(), VP()
+        gdiplus.GdipCreateBitmapFromScan0(w, h, w * 4, 0xE200B, bits, ctypes.byref(bmp))   # 32bpp PARGB
+        gdiplus.GdipGetImageGraphicsContext(bmp, ctypes.byref(g))
+        gdiplus.GdipSetSmoothingMode(g, 4)   # anti-aliased
+        gdiplus.GdipGraphicsClear(g, 0)
+
+        bg, border, ink = COLOURS[dark]
+        r = PILL_RADIUS * scale * 2
+        path = VP()
+        gdiplus.GdipCreatePath(0, ctypes.byref(path))
+        x0, y0, x1, y1 = 0.5, 0.5, w - 1.5, h - 1.5
+        gdiplus.GdipAddPathArc(path, x0, y0, r, r, 180, 90)
+        gdiplus.GdipAddPathArc(path, x1 - r, y0, r, r, 270, 90)
+        gdiplus.GdipAddPathArc(path, x1 - r, y1 - r, r, r, 0, 90)
+        gdiplus.GdipAddPathArc(path, x0, y1 - r, r, r, 90, 90)
+        gdiplus.GdipClosePathFigure(path)
+        brush, pen = VP(), VP()
+        gdiplus.GdipCreateSolidFill(argb(bg, 1), ctypes.byref(brush))
+        gdiplus.GdipFillPath(g, brush, path)
+        gdiplus.GdipDeleteBrush(brush)
+        gdiplus.GdipCreatePen1(argb(border, 1), max(1.0, scale), 0, ctypes.byref(pen))
+        gdiplus.GdipDrawPath(g, pen, path)
+        gdiplus.GdipDeletePen(pen)
+        gdiplus.GdipDeletePath(path)
+
+        on_brush, off_brush = VP(), VP()
+        strength = 0.55 if paused else 1.0
+        gdiplus.GdipCreateSolidFill(argb(ink, strength), ctypes.byref(on_brush))
+        gdiplus.GdipCreateSolidFill(argb(ink, 0.07 * strength), ctypes.byref(off_brush))
+        ox, oy = PILL_PAD * scale, (h - SEG_H * k) / 2
+
+        def fill(points, dx, brush_):
+            arr = (POINTF * len(points))(*[POINTF(ox + (dx + px + SEG_H * SLANT - SLANT * py) * k, oy + py * k)
+                                           for px, py in points])
+            gdiplus.GdipFillPolygon(g, brush_, arr, len(points), 0)
+
+        pos = 0
+        for ch in text:
+            if ch == ':':
+                cx, t2 = pos + SEG_COLON / 2 - SEG_GAP / 2, SEG_T / 2
+                for cy in (SEG_H * .3, SEG_H * .7):
+                    fill([(cx - t2, cy - t2), (cx + t2, cy - t2), (cx + t2, cy + t2), (cx - t2, cy + t2)], 0, on_brush)
+                pos += SEG_COLON
+                continue
+            lit = DIGITS[int(ch)] if ch.isdigit() else ''
+            for name, pts in SEGMENTS.items():
+                fill(pts, pos, on_brush if name in lit else off_brush)
+            pos += SEG_W + SEG_GAP
+        gdiplus.GdipDeleteBrush(on_brush)
+        gdiplus.GdipDeleteBrush(off_brush)
+        gdiplus.GdipDeleteGraphics(g)
+        gdiplus.GdipDisposeImage(bmp)
+
+        blend = BLENDFUNCTION(0, 0, 255, 1)   # AC_SRC_OVER, per-pixel alpha
+        where, size, origin = wintypes.POINT(x, y), SIZE(w, h), wintypes.POINT(0, 0)
+        user32.UpdateLayeredWindow(self.hwnd, screen, ctypes.byref(where), ctypes.byref(size), mem,
+                                   ctypes.byref(origin), 0, ctypes.byref(blend), 2)   # ULW_ALPHA
+        gdi32.SelectObject(mem, old)
+        gdi32.DeleteObject(dib)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(None, screen)
+        self.drawn = (text, dark, paused, scale)
+
+
+pill = Pill()
+
+
+def pill_tick():
+    """20 times a second: the digits while a session runs, the Chrome timer while the mouse is
+    on it (or between sessions)."""
+    hwnd = known.get('timer')
+    s = session_of(title_of(hwnd)) if hwnd and up['timer'] else None
+    text = clock_of(s, int(time.time() * 1000)) if s else None
+    if not text:   # no session (or "Keep going?", which needs its buttons): the Chrome timer
+        pill.hide()
+        if pill.active:
+            pill.active = False
+            if up['timer'] and hwnd and not user32.IsWindowVisible(hwnd):
+                place(hwnd, main_monitor(), 'timer')
+                show_window(hwnd, 'timer')
+        return
+    pt = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(pt))
+    if not pill.active:
+        if not user32.IsWindowVisible(hwnd):
+            return
+        wr = RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(wr))
+        if wr.left <= pt.x < wr.right and wr.top <= pt.y < wr.bottom:
+            return   # the mouse is on the full timer: leave it up
+        user32.ShowWindow(hwnd, SW_HIDE)
+        pill.active = True
+    if pill.over(pt):   # pointed at: the full timer, with its buttons
+        pill.hide()
+        pill.active = False
+        place(hwnd, main_monitor(), 'timer')
+        show_window(hwnd, 'timer')
+        return
+    pill.show(text, s['dark'], project(s, int(time.time() * 1000))['st'] == 'PAUSED')
+
+
 # ------------------------------------------------------------------ the hotkeys
 def on_hotkey(cfg, kind):
     hwnd = find_window(kind)
     if not hwnd:
         open_window(cfg, kind, show=True)
-    elif user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+    elif (user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd)) or (kind == 'timer' and pill.active):
         up[kind] = False
         user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
+        if kind == 'timer':
+            pill.active = False
+            pill.hide()
+    elif kind == 'timer' and session_of(title_of(hwnd)):
+        up[kind] = True   # a session is running: straight to its digits (pill_tick)
+        known[kind] = hwnd
+        pill.active = True
+        pill_tick()
     else:
         # the task box on the screen the mouse is on; the timer on the main screen
         place(hwnd, mouse_monitor() if kind == 'add' else main_monitor(), kind)
@@ -678,6 +1024,10 @@ def check_windows():
         lock_size(hwnd)
         hide_from_taskbar(hwnd)
         fit(hwnd, kind)
+        if kind == 'timer' and pill.active:   # hidden on purpose: its digits are up instead
+            if user32.IsWindowVisible(pill.hwnd):
+                user32.SetWindowPos(pill.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+            continue
         if up[kind]:
             if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
                 user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
@@ -728,15 +1078,21 @@ def main():
             open_window(cfg, kind, show=False)
         elif user32.IsWindowVisible(hwnd):   # still up from before a restart: put it in its place
             known[kind] = hwnd
+            up[kind] = True
             place(hwnd, mouse_monitor() if kind == 'add' else main_monitor(), kind)
 
-    user32.SetTimer(None, 0, 1000, None)   # check_windows once a second
+    pill.create()
+    every_second = user32.SetTimer(None, 0, 1000, None)   # check_windows
+    user32.SetTimer(None, 0, 50, None)                    # pill_tick
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
             on_hotkey(cfg, HOTKEYS[msg.wParam][0])
-        elif msg.message == WM_TIMER:
-            check_windows()
+        elif msg.message == WM_TIMER and not msg.hWnd:
+            try:
+                check_windows() if msg.wParam == every_second else pill_tick()
+            except Exception:
+                pass   # a window closing midway: try again next time
         user32.DispatchMessageW(ctypes.byref(msg))
     for hid in HOTKEYS:
         user32.UnregisterHotKey(None, hid)
