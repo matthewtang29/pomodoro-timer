@@ -132,6 +132,8 @@ const LocalTimer = (() => {
   //    A minimised window is still checked at least once a minute, so a gap of over
   //    2 minutes means the computer wasn't running.
   // Locking the screen yourself (Win+L) pauses it too: you've left the desk.
+  // Either way it picks up again by itself when you're back (unlock, or the computer wakes),
+  // with the time that was left when it paused.
 
   // Pause a running session as of `at`; false if there was nothing to pause
   function pauseAsOf(at) {
@@ -149,12 +151,19 @@ const LocalTimer = (() => {
   }
   const say = text => { if (typeof toast === 'function') toast(text); };
 
+  // Carry on where it stopped, if it's still paused (nothing else touched it meanwhile)
+  function resumeAfterSleep(text) {
+    if (s.st !== 'PAUSED' || remote()) return;
+    command('RESUME');
+    if (s.st === s.pausedFrom) say(text);
+  }
+
   const SLEEP_GAP_MS = 120000;
   let lastAlive = 0;
   function checkSleep(now) {
     const before = lastAlive;
     lastAlive = now;
-    if (before && now - before >= SLEEP_GAP_MS && pauseAsOf(before)) say('Paused while your computer was asleep');
+    if (before && now - before >= SLEEP_GAP_MS && pauseAsOf(before)) resumeAfterSleep('Resumed: paused while your computer was asleep');
   }
 
   // Chrome's Idle Detection tells the page when the screen locks. It needs permission,
@@ -167,7 +176,7 @@ const LocalTimer = (() => {
       idle = new IdleDetector();
       idle.addEventListener('change', () => {
         if (idle.screenState === 'locked') { if (pauseAsOf(Date.now())) pausedByLock = true; }
-        else if (pausedByLock) { pausedByLock = false; say('Paused while your computer was asleep or locked'); }
+        else if (pausedByLock) { pausedByLock = false; resumeAfterSleep('Resumed: paused while your computer was asleep or locked'); }
       });
       await idle.start({ threshold: 60000 });   // the shortest allowed; only screenState is used
     } catch (e) { idle = null; }
