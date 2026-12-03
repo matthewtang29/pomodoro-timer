@@ -529,7 +529,12 @@ const Sync = (() => {
           // A cleared day is a marker { date, device, u, deleted: true } rather than a deleted doc,
           // so a device that only reads what changed still hears of it ("removed" is only sent for
           // docs the listener already holds). Docs deleted outright still count, for older copies.
-          const gone = ch.type === 'removed' || !!data.deleted;
+          // "removed" only means deleted on a full read. On a "changed since" read it also comes
+          // for our own upload: until the server fills in su the doc doesn't match su >= mark, so
+          // it drops out for a moment. Taking that as a delete threw today away at every upload,
+          // and a running session's focus time never added up.
+          const dropped = ch.type === 'removed' && fullRead[kind];
+          const gone = dropped || !!data.deleted;
           if (data.deleted && (data.u || 0) < cut && ch.type !== 'removed') staleTombs.push(doc.ref);
           if (dev === deviceId) {
             // after "Replace this device's data": take back this device's history in this account
@@ -541,7 +546,7 @@ const Sync = (() => {
               changed = true;
             }
             // this device's own history was cleared from another device (unless studied here since)
-            if (gone && store.days[date] && (ch.type === 'removed' || (store.days[date].u || 0) < (data.u || 0))) {
+            if (gone && store.days[date] && (dropped || (store.days[date].u || 0) < (data.u || 0))) {
               delete store.days[date];
               safeSetItem(STORE_KEY, JSON.stringify(store));
               delete prev.days[date];
