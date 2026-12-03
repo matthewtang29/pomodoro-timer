@@ -140,6 +140,7 @@ function closePopup() {
 function popupShown() {
   if (POPUP_KEEP && (updateReady || Date.now() - POPUP_LOADED > 6 * 3600e3)) { location.reload(); return; }   // pick up app updates
   document.title = POPUP_TITLE;
+  if (typeof checkAppUpdate === 'function') checkAppUpdate();
   tasks = loadTasks();   // projects added since, here or in the app
   fillProjectChoices();
   $('qaDialogInput').focus();

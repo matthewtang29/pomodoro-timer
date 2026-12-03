@@ -70,13 +70,29 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const offerReload = () => {
     if (offered) return;
     offered = true;
-    // the small Ctrl+Space / Ctrl+0 windows: no message, they load it the next time they're shown
-    if (IS_POPUP || IS_TIMER_POPUP) { updateReady = true; return; }
+    // the small Ctrl+Space / Ctrl+0 windows: no message. They load it now if they're up and
+    // idle (no half-typed task), or else the next time they're shown.
+    if (IS_POPUP || IS_TIMER_POPUP) {
+      updateReady = true;
+      const typing = IS_POPUP && $('qaDialogInput').value.trim();
+      if (!document.hidden && !typing) location.reload();
+      return;
+    }
     toast('A new version of the app is ready', 'Reload', () => location.reload());
   };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker) offerReload(); });
   // the app opened from its saved copy and GitHub has a newer page
   navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'app-updated') offerReload(); });
+}
+
+// The small hotkey windows are opened once and then only shown and hidden, so they'd never
+// see an update after the first load: ask GitHub again each time one is shown (at most once
+// a minute). A newer version installs, and offerReload above loads it.
+let lastUpdateCheck = Date.now();
+function checkAppUpdate() {
+  if (!('serviceWorker' in navigator) || Date.now() - lastUpdateCheck < 60000) return;
+  lastUpdateCheck = Date.now();
+  navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
 }
 
 let installPrompt = null;

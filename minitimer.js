@@ -193,6 +193,7 @@ const MiniTimer = (() => {
   function shown() {
     if (KEEP && (updateReady || Date.now() - LOADED > 6 * 3600e3) && !busy) { location.reload(); return; }   // pick up app updates
     document.title = TITLE;
+    if (typeof checkAppUpdate === 'function') checkAppUpdate();
     if (!document.hidden) { appWasOpen = false; appMissing = 0; }   // an app closed while this was hidden doesn't count
     render();
   }
