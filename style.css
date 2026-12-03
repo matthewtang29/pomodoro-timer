@@ -483,6 +483,29 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 .mt-actions { display: flex; flex-direction: column; gap: 3px; flex: none; }
 .mt-actions button { height: 23px; min-width: 66px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
 
+/* both popups: a soft green edge fades in while the cursor is over the window, and rows and
+   buttons ease as you point at them (style.css's reduced-motion rule turns the motion off) */
+html.popup body::after, html.popup-timer body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), inset 0 0 18px color-mix(in srgb, var(--accent) 16%, transparent);
+  opacity: 0; transition: opacity .25s ease;
+}
+html.popup body:hover::after, html.popup-timer body:hover::after { opacity: 1; }
+.mt-modes button { transition: background-color .15s ease, color .15s ease, transform .18s cubic-bezier(.2, .8, .3, 1); }
+.mt-modes button:hover { transform: translateX(3px); }
+.mt-modes button small { transition: color .15s ease; }
+.mt-modes button:hover small { color: var(--muted); }
+.mt-actions button { transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .18s cubic-bezier(.2, .8, .3, 1), box-shadow .18s ease; }
+.mt-actions button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 0, 0, .18); }
+.mt-actions button:active:not(:disabled) { transform: translateY(0) scale(.97); box-shadow: none; }
+html.popup .qa-dialog .qa-row input { transition: border-color .15s ease, box-shadow .2s ease; }
+html.popup .qa-dialog .qa-row input:hover { border-color: var(--accent); }
+html.popup .qa-dialog .qa-row button { transition: background-color .15s ease, transform .18s cubic-bezier(.2, .8, .3, 1), box-shadow .18s ease; }
+html.popup .qa-dialog .qa-row button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 0, 0, .18); }
+html.popup .qa-dialog .qa-row button:active:not(:disabled) { transform: translateY(0) scale(.97); box-shadow: none; }
+html.popup .qa-dialog .chip { transition: border-color .15s ease, transform .18s cubic-bezier(.2, .8, .3, 1); }
+html.popup .qa-dialog .chip:hover { transform: translateY(-1px); border-color: var(--accent); }
+
 /* ======================================================= calendar */
 .cal-nav { display: flex; gap: 4px; }
 .cal-nav .icon-btn { width: 32px; height: 32px; padding: 0; justify-content: center; }
