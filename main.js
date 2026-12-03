@@ -85,6 +85,16 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'app-updated') offerReload(); });
 }
 
+// The small hotkey windows grow a little while the mouse is over them (the hotkey helper
+// resizes the window): scale everything in them with the window, so all of it grows, not just
+// the space around it. The base sizes match WINDOWS in hotkeys/quickadd-hotkey.pyw.
+if (IS_POPUP || IS_TIMER_POPUP) {
+  const baseW = IS_POPUP ? 480 : 222;
+  const fitScale = () => document.documentElement.style.setProperty('--popup-scale', String(Math.max(1, innerWidth / baseW)));
+  window.addEventListener('resize', fitScale);
+  fitScale();
+}
+
 // The small hotkey windows are opened once and then only shown and hidden, so they'd never
 // see an update after the first load: ask GitHub again each time one is shown (at most once
 // a minute). A newer version installs, and offerReload above loads it.

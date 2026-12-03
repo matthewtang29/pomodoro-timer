@@ -1,9 +1,10 @@
 # Global hotkeys for Pomegranate (Windows), working even when the app is minimised, closed or
 # behind other windows:
-#   Ctrl+Space  a small "Add a task" window at the top centre of the screen the mouse is on
+#   Ctrl+Space  a small "Add a task" window at the top left of the screen the mouse is on
 #               (Ctrl+Space again or Esc hides it)
-#   Ctrl+0      a small timer at the top left of the main screen (only Ctrl+0 hides it). It
+#   Ctrl+0      a small timer at the top middle of the main screen (only Ctrl+0 hides it). It
 #               shows the session running in the app, or lets you start one.
+# Pointing at either one makes the whole window grow a little, smoothly (hover_loop).
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
 # Neither has a title bar or buttons (Chrome's blank strip where the title bar was sits above
@@ -41,8 +42,8 @@ kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 # the two windows: title (set by index.html), and the size of the page inside them, in
 # 100%-scale pixels (the window adds Chrome's frame: about 7 on each side, 29 on top)
 WINDOWS = {
-    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (480, 92), 'corner': 'top'},
-    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'topleft'},
+    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (480, 92), 'corner': 'topleft'},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'top'},
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
@@ -53,7 +54,7 @@ WM_HOTKEY, WM_TIMER = 0x0312, 0x0113
 SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOW, SW_SHOWMINNOACTIVE = 0, 4, 5, 7
 HOTKEYS = {1: ('add', VK_SPACE), 2: ('timer', VK_0), 3: ('timer', VK_NUMPAD0)}
 HWND_TOPMOST = wintypes.HWND(-1)
-SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE, SWP_ASYNCWINDOWPOS = 0x0001, 0x0002, 0x0010, 0x4000
 
 H = wintypes.HANDLE
 user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
@@ -218,9 +219,74 @@ def margins(hwnd, scale):
     return side, pr.top - wr.top, side, side
 
 
-def page_size(kind, scale):
+def page_size(kind, scale, hwnd=None):
+    """The page's size in screen pixels; with hwnd, as grown by pointing at it (hover_loop)."""
     width, height = WINDOWS[kind]['size']
-    return round(width * scale), round(height * scale)
+    f = grow_factor(hwnd) if hwnd else 1
+    return round(width * scale * f), round(height * scale * f)
+
+
+# ------------------------------------------------------------------ grow on hover
+GROW = 0.06        # how much bigger the whole window gets while the mouse is over it
+GROW_SECS = 0.16   # how long growing (or shrinking back) takes
+grow = {}          # window -> 0 (its own size) .. 1 (fully grown)
+known = {}         # kind -> its window, kept up to date by check_windows / show_window
+
+
+def grow_factor(hwnd):
+    g = grow.get(hwnd, 0.0)
+    return 1 + GROW * g * g * (3 - 2 * g)   # eased: starts and ends gently
+
+
+def grow_shift(hwnd, kind, scale):
+    """A window centred along the top grows to both sides, so it moves left by half."""
+    if WINDOWS[kind]['corner'] != 'top':
+        return 0
+    return (page_size(kind, scale, hwnd)[0] - page_size(kind, scale)[0]) // 2
+
+
+def resize_grown(hwnd, kind):
+    goal = anchors.get(hwnd)
+    if not goal or not page_rect(hwnd):
+        return
+    scale = window_scale(hwnd)
+    ml, mt, mr, mb = margins(hwnd, 1)
+    w, h = page_size(kind, scale, hwnd)
+    user32.SetWindowPos(hwnd, None, goal[0] - grow_shift(hwnd, kind, scale), goal[1], w + ml + mr, h + mt + mb,
+                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
+    cut(hwnd, ml, mt, w, h)
+
+
+def hover_loop():
+    """About 100 times a second: grow the window the mouse is over, shrink the others back.
+    The page scales its contents to the window's width (main.js), so all of it grows."""
+    last = time.monotonic()
+    pt = wintypes.POINT()
+    wr = RECT()
+    while True:
+        time.sleep(0.01)
+        now = time.monotonic()
+        dt, last = now - last, now
+        if now < launch['until']:
+            continue
+        user32.GetCursorPos(ctypes.byref(pt))
+        for kind, hwnd in list(known.items()):
+            if not hwnd or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                grow[hwnd] = 0.0   # shown again at its own size
+                continue
+            if now < moving.get(hwnd, 0):
+                continue
+            user32.GetWindowRect(hwnd, ctypes.byref(wr))
+            target = 1.0 if wr.left <= pt.x < wr.right and wr.top <= pt.y < wr.bottom else 0.0
+            g = grow.get(hwnd, 0.0)
+            if g == target:
+                continue
+            step = dt / GROW_SECS
+            grow[hwnd] = min(target, g + step) if target > g else max(target, g - step)
+            try:
+                resize_grown(hwnd, kind)
+            except Exception:
+                pass
 
 
 def window_scale(hwnd):
@@ -231,7 +297,7 @@ def window_scale(hwnd):
 
 
 def place(hwnd, monitor, kind):
-    """At the top centre (or top left) of that screen."""
+    """At the top middle (or top left) of that screen."""
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
@@ -339,7 +405,9 @@ def fit(hwnd, kind):
     if not page_rect(hwnd):
         return False
     ml, mt, mr, mb = margins(hwnd, 1)
-    w, h = page_size(kind, window_scale(hwnd))
+    scale = window_scale(hwnd)
+    w, h = page_size(kind, scale, hwnd)   # grown while the mouse is over it (hover_loop)
+    shift = grow_shift(hwnd, kind, scale)
     wr = RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(wr))
     want_w, want_h = w + ml + mr, h + mt + mb
@@ -347,9 +415,9 @@ def fit(hwnd, kind):
         user32.SetWindowPos(hwnd, None, wr.left, wr.top, want_w, want_h, SWP_NOZORDER | SWP_NOACTIVATE)
     goal = anchors.get(hwnd)
     if not goal:
-        anchors[hwnd] = (wr.left, wr.top)
-    elif abs(wr.left - goal[0]) > 1 or abs(wr.top - goal[1]) > 1:
-        user32.SetWindowPos(hwnd, None, goal[0], goal[1], 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+        anchors[hwnd] = (wr.left + shift, wr.top)
+    elif abs(wr.left - (goal[0] - shift)) > 1 or abs(wr.top - goal[1]) > 1:
+        user32.SetWindowPos(hwnd, None, goal[0] - shift, goal[1], 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
     cut(hwnd, ml, mt, w, h)
     return True
 
@@ -470,6 +538,8 @@ opening = threading.Lock()   # one window opening at a time (they share the laun
 
 def show_window(hwnd, kind):
     up[kind] = True
+    known[kind] = hwnd
+    grow[hwnd] = 0.0
     keep_on_top(hwnd)
     if kind == 'timer':
         show_fitted(hwnd, kind, lambda: user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE))   # keyboard stays where it is
@@ -557,6 +627,7 @@ def check_windows():
     minimising, Show desktop (Win+D) or anything else that hid it, and keep it on top."""
     for kind in WINDOWS:
         hwnd = find_window(kind)
+        known[kind] = hwnd
         if not hwnd:   # closed with its X: it reopens on the next press
             up[kind] = False
             continue
@@ -586,6 +657,7 @@ def main():
     cfg = load_config()
     CONFIG_CACHE['cfg'] = cfg
     watch_windows()
+    threading.Thread(target=hover_loop, daemon=True).start()
 
     if '--test' in sys.argv or '--test-timer' in sys.argv:
         on_hotkey(cfg, 'timer' if '--test-timer' in sys.argv else 'add')
