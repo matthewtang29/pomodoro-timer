@@ -353,6 +353,10 @@ def place(hwnd, monitor, kind):
     # hangs from the top of the screen with that strip above the edge, leaving a sliver as
     # thin as the side edges: an even frame all round, with no bar.
     y = work.top - mt + ml
+    # ...unless another screen is right above (a monitor above the laptop): the strip, and the
+    # window growing on hover, would show on that screen. Then it stays all on this one.
+    if screen_above(info.rcMonitor, x, x + w, mt - ml + round(GROW * h)):
+        y = work.top
     anchors[hwnd] = (x, y)   # where it goes at its full size
     pw, ph = page_size(kind, scale, hwnd)   # the timer may be shrunk to its digits
     x -= grow_shift(hwnd, kind, scale)
@@ -363,6 +367,14 @@ def place(hwnd, monitor, kind):
 
 
 anchors = {}   # window -> where its top-left corner belongs, in screen pixels
+user32.MonitorFromRect.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+user32.MonitorFromRect.restype = H
+
+
+def screen_above(mon, left, right, height):
+    """Is there another screen in the band this tall just above this screen, from left to right?"""
+    band = RECT(left, mon.top - max(1, height), right, mon.top)
+    return bool(user32.MonitorFromRect(ctypes.byref(band), 0))   # MONITOR_DEFAULTTONULL
 
 
 # ------------------------------------------------------------------ no title bar, fixed size
