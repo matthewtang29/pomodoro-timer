@@ -60,6 +60,10 @@ const Sync = (() => {
   // ---------------------------------------------------------------- change tracking (always on)
   // prev: last known JSON of each item (without its "u"), to notice what changed on save
   const prev = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };
+  // study day -> when it was removed here. Its cloud marker carries this time, not the upload
+  // time: a marker stamped later than the day the running timer re-created meanwhile came back
+  // and deleted that day again, over and over, so a session's focus never added up.
+  const dayGone = {};
   const tomb = read(LS.tomb, { tasks: {}, journal: {} });   // deleted item -> when
   tomb.habits = tomb.habits || {};
   tomb.sleep = tomb.sleep || {};
@@ -103,6 +107,7 @@ const Sync = (() => {
       if (!(id in items)) {
         delete seen[id];
         if (!asIs(id) && tomb[kind]) { tomb[kind][id] = now(); dirty[kind].add(id); local = true; }
+        else if (!asIs(id) && kind === 'days') dayGone[id] = now();
       }
     }
     if (!applying || local) { if (kind !== 'days') write(LS.tomb, tomb); schedule(kind === 'days' ? 30000 : 2000); }
@@ -536,10 +541,11 @@ const Sync = (() => {
               changed = true;
             }
             // this device's own history was cleared from another device (unless studied here since)
-            if (gone && store.days[date] && (ch.type === 'removed' || (store.days[date].u || 0) <= (data.u || 0))) {
+            if (gone && store.days[date] && (ch.type === 'removed' || (store.days[date].u || 0) < (data.u || 0))) {
               delete store.days[date];
               safeSetItem(STORE_KEY, JSON.stringify(store));
               delete prev.days[date];
+              dirty.days.delete(date);   // the cloud already has it as cleared: don't send it back
               changed = true;
             }
             remoteU.days[date] = data.u || 0;
@@ -719,7 +725,7 @@ const Sync = (() => {
       const d = store.days[date];
       const ref = col('days').doc(`${date}__${deviceId}`);
       if (d) ops.push(['set', ref, { ...clean(d), date, device: deviceId, u: d.u || now() }]);
-      else ops.push(['set', ref, { date, device: deviceId, u: now(), deleted: true }]);   // a marker, so delta readers hear of it
+      else ops.push(['set', ref, { date, device: deviceId, u: dayGone[date] || now(), deleted: true }]);   // a marker, so delta readers hear of it
     });
     if (dirty.meta) ops.push(['set', col('meta').doc('settings'), { goal: focusGoalMin, u: metaU || now() }]);
     if (!ops.length) { setState('synced'); return; }

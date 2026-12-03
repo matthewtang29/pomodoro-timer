@@ -39,7 +39,11 @@ function loadStore() {
   }));
   return data;
 }
+// The small hotkey windows (Ctrl+Space, Ctrl+0) load the whole app but don't run the timer.
+// Their copy of the store is from when they opened, so they must never write it back.
+const STORE_READONLY = ['popup', 'popup-timer'].some(c => document.documentElement.classList.contains(c));
 function saveStore(force) {
+  if (STORE_READONLY) return;
   const now = Date.now();
   if (!force && now - lastSave < 10000) return;
   lastSave = now;
