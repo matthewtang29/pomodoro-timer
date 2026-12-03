@@ -723,8 +723,12 @@ def main():
             return
 
     for kind in WINDOWS:   # ready and hidden, so the first press is instant
-        if not find_window(kind):
+        hwnd = find_window(kind)
+        if not hwnd:
             open_window(cfg, kind, show=False)
+        elif user32.IsWindowVisible(hwnd):   # still up from before a restart: put it in its place
+            known[kind] = hwnd
+            place(hwnd, mouse_monitor() if kind == 'add' else main_monitor(), kind)
 
     user32.SetTimer(None, 0, 1000, None)   # check_windows once a second
     msg = wintypes.MSG()
