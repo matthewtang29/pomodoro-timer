@@ -4,7 +4,8 @@
 #               (Ctrl+Space again or Esc hides it)
 #   Ctrl+0      a small timer at the top middle of the main screen (only Ctrl+0 hides it). It
 #               shows the session running in the app, or lets you start one.
-# Pointing at either one makes the whole window grow a little, smoothly (hover_loop).
+# While a session runs the timer shrinks to just its digits; pointing at it brings the whole
+# window back, a little bigger, smoothly (hover_loop). The Add a task window doesn't animate.
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
 # Neither has a title bar or buttons (Chrome's blank strip where the title bar was sits above
@@ -43,7 +44,8 @@ kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 # 100%-scale pixels (the window adds Chrome's frame: about 7 on each side, 29 on top)
 WINDOWS = {
     'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (480, 92), 'corner': 'topleft'},
-    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'top'},
+    'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'top',
+              'mini': (120, 44)},   # digits only, while a session runs (the page's title ends in "(mini)")
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
@@ -220,26 +222,42 @@ def margins(hwnd, scale):
 
 
 def page_size(kind, scale, hwnd=None):
-    """The page's size in screen pixels; with hwnd, as grown by pointing at it (hover_loop)."""
+    """The page's size in screen pixels; with hwnd, as it is right now: shrunk to the timer's
+    digits during a session, and grown while the mouse is over it (hover_loop)."""
     width, height = WINDOWS[kind]['size']
-    f = grow_factor(hwnd) if hwnd else 1
-    return round(width * scale * f), round(height * scale * f)
+    if hwnd:
+        f = grow_factor(hwnd)
+        width, height = width * f, height * f
+        if 'mini' in WINDOWS[kind]:
+            m = ease(shrunk.get(hwnd, 0.0))
+            mw, mh = WINDOWS[kind]['mini']
+            width, height = width + (mw - width) * m, height + (mh - height) * m
+    return round(width * scale), round(height * scale)
 
 
 # ------------------------------------------------------------------ grow on hover
-GROW = 0.06        # how much bigger the whole window gets while the mouse is over it
-GROW_SECS = 0.16   # how long growing (or shrinking back) takes
+GROW = 0.06        # how much bigger the timer gets while the mouse is over it
+GROW_SECS = 0.2    # how long growing (or shrinking back) takes
+ANIMATED = ('timer',)
 grow = {}          # window -> 0 (its own size) .. 1 (fully grown)
+shrunk = {}        # timer window -> 0 (full) .. 1 (digits only)
 known = {}         # kind -> its window, kept up to date by check_windows / show_window
 
 
+def ease(t):
+    return t * t * (3 - 2 * t)   # starts and ends gently
+
+
 def grow_factor(hwnd):
-    g = grow.get(hwnd, 0.0)
-    return 1 + GROW * g * g * (3 - 2 * g)   # eased: starts and ends gently
+    return 1 + GROW * ease(grow.get(hwnd, 0.0))
+
+
+def wants_mini(hwnd, kind):
+    return 'mini' in WINDOWS[kind] and title_of(hwnd).endswith('(mini)')
 
 
 def grow_shift(hwnd, kind, scale):
-    """A window centred along the top grows to both sides, so it moves left by half."""
+    """A window centred along the top grows (or shrinks) on both sides, so it moves by half."""
     if WINDOWS[kind]['corner'] != 'top':
         return 0
     return (page_size(kind, scale, hwnd)[0] - page_size(kind, scale)[0]) // 2
@@ -258,8 +276,9 @@ def resize_grown(hwnd, kind):
 
 
 def hover_loop():
-    """About 100 times a second: grow the window the mouse is over, shrink the others back.
-    The page scales its contents to the window's width (main.js), so all of it grows."""
+    """About 100 times a second: grow the timer while the mouse is over it, and shrink it to
+    its digits during a session when it isn't. The page lays itself out for the window's size
+    as it changes (main.js), so all of it grows."""
     last = time.monotonic()
     pt = wintypes.POINT()
     wr = RECT()
@@ -271,18 +290,26 @@ def hover_loop():
             continue
         user32.GetCursorPos(ctypes.byref(pt))
         for kind, hwnd in list(known.items()):
-            if not hwnd or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
-                grow[hwnd] = 0.0   # shown again at its own size
+            if kind not in ANIMATED or not hwnd:
+                continue
+            if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                grow[hwnd] = 0.0   # shown again at its resting size
+                shrunk[hwnd] = 1.0 if wants_mini(hwnd, kind) else 0.0
                 continue
             if now < moving.get(hwnd, 0):
                 continue
             user32.GetWindowRect(hwnd, ctypes.byref(wr))
-            target = 1.0 if wr.left <= pt.x < wr.right and wr.top <= pt.y < wr.bottom else 0.0
-            g = grow.get(hwnd, 0.0)
-            if g == target:
-                continue
+            over = wr.left <= pt.x < wr.right and wr.top <= pt.y < wr.bottom
             step = dt / GROW_SECS
-            grow[hwnd] = min(target, g + step) if target > g else max(target, g - step)
+            changed = False
+            for store, target in ((grow, 1.0 if over else 0.0),
+                                  (shrunk, 1.0 if wants_mini(hwnd, kind) and not over else 0.0)):
+                v = store.get(hwnd, 0.0)
+                if v != target:
+                    store[hwnd] = min(target, v + step) if target > v else max(target, v - step)
+                    changed = True
+            if not changed:
+                continue
             try:
                 resize_grown(hwnd, kind)
             except Exception:
@@ -315,7 +342,10 @@ def place(hwnd, monitor, kind):
     # hangs from the top of the screen with that strip above the edge, leaving a sliver as
     # thin as the side edges: an even frame all round, with no bar.
     y = work.top - mt + ml
-    anchors[hwnd] = (x, y)
+    anchors[hwnd] = (x, y)   # where it goes at its full size
+    pw, ph = page_size(kind, scale, hwnd)   # the timer may be shrunk to its digits
+    x -= grow_shift(hwnd, kind, scale)
+    w, h = pw + ml + mr, ph + mt + mb
     user32.SetWindowPos(hwnd, None, x, y, w, h, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
     # Going to a screen with different scaling makes Chrome resize the window, which can shift
     # it; fit() puts it back where it belongs (anchors).
@@ -540,6 +570,7 @@ def show_window(hwnd, kind):
     up[kind] = True
     known[kind] = hwnd
     grow[hwnd] = 0.0
+    shrunk[hwnd] = 1.0 if wants_mini(hwnd, kind) else 0.0
     keep_on_top(hwnd)
     if kind == 'timer':
         show_fitted(hwnd, kind, lambda: user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE))   # keyboard stays where it is

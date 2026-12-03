@@ -85,14 +85,18 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'app-updated') offerReload(); });
 }
 
-// The small hotkey windows grow a little while the mouse is over them (the hotkey helper
-// resizes the window): scale everything in them with the window, so all of it grows, not just
-// the space around it. The base sizes match WINDOWS in hotkeys/quickadd-hotkey.pyw.
-if (IS_POPUP || IS_TIMER_POPUP) {
-  const baseW = IS_POPUP ? 480 : 222;
-  const fitScale = () => document.documentElement.style.setProperty('--popup-scale', String(Math.max(1, innerWidth / baseW)));
-  window.addEventListener('resize', fitScale);
-  fitScale();
+// The Ctrl+0 timer window changes size (the hotkey helper resizes it): shrunk to its digits
+// during a session, full and a little bigger while the mouse is over it. Narrow means the
+// digits-only layout; otherwise everything is scaled to the window, so all of it grows.
+// 222 x 76 matches WINDOWS in hotkeys/quickadd-hotkey.pyw.
+if (IS_TIMER_POPUP) {
+  const fitTimer = () => {
+    const root = document.documentElement;
+    root.classList.toggle('mt-compact', innerWidth < 166);
+    root.style.setProperty('--popup-scale', String(Math.min(innerWidth / 222, innerHeight / 76)));
+  };
+  window.addEventListener('resize', fitTimer);
+  fitTimer();
 }
 
 // The small hotkey windows are opened once and then only shown and hidden, so they'd never

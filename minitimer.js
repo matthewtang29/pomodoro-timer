@@ -106,6 +106,11 @@ const MiniTimer = (() => {
       document.querySelectorAll('#mtModes [data-mode]').forEach(btn => btn.setAttribute('aria-checked', String(btn.dataset.mode === mode)));
     }
 
+    // During a session (except "Keep going?", which needs its buttons) the hotkey helper
+    // shrinks this window to its digits until you point at it; the title tells it to.
+    const title = running && s.st !== 'CONTINUE' ? TITLE + ' (mini)' : TITLE;
+    if (document.title !== title && (document.title === TITLE || document.title === TITLE + ' (mini)')) document.title = title;
+
     const cont = running && s.st === 'CONTINUE';
     const paused = running && s.st === 'PAUSED';
     $('mtStart').textContent = cont ? 'Next' : 'Start';
