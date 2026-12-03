@@ -756,7 +756,9 @@ def _segments():
 SEGMENTS = _segments()
 SLANT = 0.10510423526567646   # tan(6°): the page's skewX(-6)
 
-PILL_H, PILL_DIGIT_H, PILL_PAD, PILL_RADIUS, PILL_TOP = 30, 17, 11, 9, 6   # in 100%-scale pixels
+# in 100%-scale pixels. It hangs from the top of the screen like the full timer: square top
+# corners against the edge, rounded bottom ones.
+PILL_H, PILL_DIGIT_H, PILL_PAD, PILL_RADIUS = 52, 29, 19, 14
 COLOURS = {   # style.css: --bg, --border, --text
     True: (0x1e211f, 0x333734, 0xe8e6e1),
     False: (0xfafaf7, 0xe3e0d8, 0x1b1b19),
@@ -880,7 +882,7 @@ class Pill:
         user32.GetMonitorInfoW(monitor, ctypes.byref(info))
         work = info.rcWork
         x = work.left + (work.right - work.left - w) // 2
-        y = work.top + round(PILL_TOP * scale)
+        y = work.top
         self.rect = (x, y, x + w, y + h)
 
         bmi = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=w, biHeight=-h, biPlanes=1, biBitCount=32)
@@ -899,7 +901,7 @@ class Pill:
         r = PILL_RADIUS * scale * 2
         path = VP()
         gdiplus.GdipCreatePath(0, ctypes.byref(path))
-        x0, y0, x1, y1 = 0.5, 0.5, w - 1.5, h - 1.5
+        x0, y0, x1, y1 = 0.5, -r, w - 1.5, h - 1.5   # top corners (and top edge) above the window: cut off
         gdiplus.GdipAddPathArc(path, x0, y0, r, r, 180, 90)
         gdiplus.GdipAddPathArc(path, x1 - r, y0, r, r, 270, 90)
         gdiplus.GdipAddPathArc(path, x1 - r, y1 - r, r, r, 0, 90)
@@ -1080,6 +1082,10 @@ def main():
             known[kind] = hwnd
             up[kind] = True
             place(hwnd, mouse_monitor() if kind == 'add' else main_monitor(), kind)
+        elif kind == 'timer' and session_of(title_of(hwnd)):   # its digits were up (Pill): again
+            known[kind] = hwnd
+            up[kind] = True
+            pill.active = True
 
     pill.create()
     every_second = user32.SetTimer(None, 0, 1000, None)   # check_windows
