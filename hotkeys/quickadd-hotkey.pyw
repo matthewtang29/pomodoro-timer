@@ -759,6 +759,8 @@ SLANT = 0.10510423526567646   # tan(6°): the page's skewX(-6)
 # in 100%-scale pixels. It hangs from the top of the screen like the full timer: square top
 # corners against the edge, rounded bottom ones.
 PILL_H, PILL_DIGIT_H, PILL_PAD, PILL_RADIUS = 52, 29, 19, 14
+PILL_SECS = 0.22         # how long it takes to grow into the full timer (or shrink back)
+PILL_GROW_DIGITS = 0.3   # the digits get this much bigger on the way
 COLOURS = {   # style.css: --bg, --border, --text
     True: (0x1e211f, 0x333734, 0xe8e6e1),
     False: (0xfafaf7, 0xe3e0d8, 0x1b1b19),
@@ -834,8 +836,14 @@ class Pill:
     def __init__(self):
         self.hwnd = None
         self.active = False   # standing in for the Chrome timer (hidden meanwhile)
-        self.drawn = None     # what's on it now: (text, dark, paused, scale)
+        self.drawn = None     # what's on it now: (text, dark, paused, scale, t)
         self.rect = (0, 0, 0, 0)
+        # growing into the full timer (pointed at) or shrinking back from it: 0 its own size,
+        # 1 the full timer's (big). The full timer takes over at 1, and hands back at 1.
+        self.t = 0.0
+        self.big = None
+        self.last = time.monotonic()
+        self.hide_at = 0.0    # hide it then: the full timer just took over and has had time to draw
 
     def create(self):
         token = ctypes.c_size_t()
@@ -866,16 +874,18 @@ class Pill:
     def show(self, text, dark, paused):
         monitor = main_monitor()
         scale = monitor_scale(monitor)
-        if self.drawn != (text, dark, paused, scale):
+        if self.drawn != (text, dark, paused, scale, self.t):
             self.draw(text, dark, paused, scale, monitor)
         if not user32.IsWindowVisible(self.hwnd):
             user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
             user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
 
     def draw(self, text, dark, paused, scale, monitor):
-        k = PILL_DIGIT_H * scale / SEG_H
+        e = ease(self.t) if self.big else 0.0
+        k = PILL_DIGIT_H * scale / SEG_H * (1 + PILL_GROW_DIGITS * e)
         units = sum(SEG_COLON if ch == ':' else SEG_W + SEG_GAP for ch in text) - SEG_GAP
-        w = round((units + SEG_H * SLANT) * k + 2 * PILL_PAD * scale)
+        digits_w = (units + SEG_H * SLANT) * k
+        w = round(digits_w + 2 * PILL_PAD * scale)
         h = round(PILL_H * scale)
         info = MONITORINFO()
         info.cbSize = ctypes.sizeof(MONITORINFO)
@@ -883,6 +893,10 @@ class Pill:
         work = info.rcWork
         x = work.left + (work.right - work.left - w) // 2
         y = work.top
+        if e:   # part way to the full timer's box
+            bl, bt, br, bb = self.big
+            x, y = round(x + (bl - x) * e), round(y + (bt - y) * e)
+            w, h = round(w + (br - bl - w) * e), round(h + (bb - bt - h) * e)
         self.rect = (x, y, x + w, y + h)
 
         bmi = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=w, biHeight=-h, biPlanes=1, biBitCount=32)
@@ -920,7 +934,7 @@ class Pill:
         strength = 0.55 if paused else 1.0
         gdiplus.GdipCreateSolidFill(argb(ink, strength), ctypes.byref(on_brush))
         gdiplus.GdipCreateSolidFill(argb(ink, 0.07 * strength), ctypes.byref(off_brush))
-        ox, oy = PILL_PAD * scale, (h - SEG_H * k) / 2
+        ox, oy = (w - digits_w) / 2, (h - SEG_H * k) / 2
 
         def fill(points, dx, brush_):
             arr = (POINTF * len(points))(*[POINTF(ox + (dx + px + SEG_H * SLANT - SLANT * py) * k, oy + py * k)
@@ -952,44 +966,69 @@ class Pill:
         gdi32.DeleteObject(dib)
         gdi32.DeleteDC(mem)
         user32.ReleaseDC(None, screen)
-        self.drawn = (text, dark, paused, scale)
+        self.drawn = (text, dark, paused, scale, self.t)
 
 
 pill = Pill()
 
 
 def pill_tick():
-    """20 times a second: the digits while a session runs, the Chrome timer while the mouse is
-    on it (or between sessions)."""
+    """About 60 times a second: the digits while a session runs, the Chrome timer while the
+    mouse is on it (or between sessions). Pointing at the digits grows them smoothly into the
+    full timer's box before it takes over; leaving the full timer shrinks them back from it."""
+    now = time.monotonic()
+    dt, pill.last = min(0.1, now - pill.last), now
     hwnd = known.get('timer')
     s = session_of(title_of(hwnd)) if hwnd and up['timer'] else None
     text = clock_of(s, int(time.time() * 1000)) if s else None
     if not text:   # no session (or "Keep going?", which needs its buttons): the Chrome timer
         pill.hide()
+        pill.t, pill.hide_at = 0.0, 0.0
         if pill.active:
             pill.active = False
             if up['timer'] and hwnd and not user32.IsWindowVisible(hwnd):
                 place(hwnd, main_monitor(), 'timer')
                 show_window(hwnd, 'timer')
         return
+    paused = project(s, int(time.time() * 1000))['st'] == 'PAUSED'
     pt = wintypes.POINT()
     user32.GetCursorPos(ctypes.byref(pt))
     if not pill.active:
+        if pill.hide_at and now >= pill.hide_at:
+            pill.hide()
+            pill.hide_at = 0.0
         if not user32.IsWindowVisible(hwnd):
             return
         wr = RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(wr))
         if wr.left <= pt.x < wr.right and wr.top <= pt.y < wr.bottom:
             return   # the mouse is on the full timer: leave it up
+        # off it: the digits, first at the full timer's size, then shrinking back
+        pill.big = (wr.left, max(wr.top, pill_work_top()), wr.right, wr.bottom)
+        pill.t, pill.active, pill.hide_at = 1.0, True, 0.0
+        pill.show(text, s['dark'], paused)   # up first, so nothing shows through in between
         user32.ShowWindow(hwnd, SW_HIDE)
-        pill.active = True
-    if pill.over(pt):   # pointed at: the full timer, with its buttons
-        pill.hide()
-        pill.active = False
-        place(hwnd, main_monitor(), 'timer')
-        show_window(hwnd, 'timer')
         return
-    pill.show(text, s['dark'], project(s, int(time.time() * 1000))['st'] == 'PAUSED')
+    goal = 1.0 if pill.over(pt) else 0.0
+    if goal and pill.t == 0.0:   # just pointed at: where the full timer will be
+        place(hwnd, main_monitor(), 'timer')
+        wr = RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(wr))
+        pill.big = (wr.left, max(wr.top, pill_work_top()), wr.right, wr.bottom)
+    step = dt / PILL_SECS
+    pill.t = min(goal, pill.t + step) if goal > pill.t else max(goal, pill.t - step)
+    pill.show(text, s['dark'], paused)
+    if goal and pill.t >= 1.0:   # grown to its box: the full timer takes over, on top
+        pill.active = False
+        show_window(hwnd, 'timer')
+        pill.hide_at = now + 0.15
+
+
+def pill_work_top():
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
+    user32.GetMonitorInfoW(main_monitor(), ctypes.byref(info))
+    return info.rcWork.top
 
 
 # ------------------------------------------------------------------ the hotkeys
@@ -1089,7 +1128,7 @@ def main():
 
     pill.create()
     every_second = user32.SetTimer(None, 0, 1000, None)   # check_windows
-    user32.SetTimer(None, 0, 50, None)                    # pill_tick
+    user32.SetTimer(None, 0, 15, None)                    # pill_tick
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
