@@ -1,6 +1,6 @@
 # Global hotkeys for Pomegranate (Windows), working even when the app is minimised, closed or
 # behind other windows:
-#   Ctrl+Space  a small "Add a task" window at the top left of the screen the mouse is on
+#   Ctrl+Space  a small "Add a task" box where the mouse is, kept fully on that screen
 #               (Ctrl+Space again or Esc hides it)
 #   Ctrl+0      a small timer at the top middle of the main screen (only Ctrl+0 hides it). It
 #               shows the session running in the app, or lets you start one.
@@ -43,9 +43,12 @@ kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 # the two windows: title (set by index.html), and the size of the page inside them, in
 # 100%-scale pixels (the window adds Chrome's frame: about 7 on each side, 29 on top)
 WINDOWS = {
-    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (480, 92), 'corner': 'topleft'},
+    'add':   {'title': 'Add a task · Pomegranate', 'popup': 'add',   'size': (300, 66), 'corner': 'cursor'},
     'timer': {'title': 'Timer · Pomegranate',      'popup': 'timer', 'size': (222, 76), 'corner': 'top',
-              'mini': (120, 44)},   # digits only, while a session runs (the page's title ends in "(mini)")
+              # digits only, while a session runs (the page's title ends in "(mini)"). Chrome won't
+              # make a window narrower than about 175 of its pixels (this page plus its edges), so
+              # it's that wide, and the page makes the digits big enough to fill it.
+              'mini': (164, 58)},
 }
 POPUP_TITLES = tuple(w['title'] for w in WINDOWS.values())
 GAP = 16
@@ -324,7 +327,8 @@ def window_scale(hwnd):
 
 
 def place(hwnd, monitor, kind):
-    """At the top middle (or top left) of that screen."""
+    """The timer at the top middle of that screen; the task box centred on the mouse, moved
+    in from the edges so all of it is on the screen."""
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
@@ -333,6 +337,15 @@ def place(hwnd, monitor, kind):
     pw, ph = page_size(kind, scale)
     ml, mt, mr, mb = margins(hwnd, scale)
     w, h = pw + ml + mr, ph + mt + mb
+    if WINDOWS[kind]['corner'] == 'cursor':
+        # Chrome's strip where the title bar was shows here (the page pads to match it)
+        pt = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        x = max(work.left, min(pt.x - w // 2, work.right - w))
+        y = max(work.top, min(pt.y - h // 2, work.bottom - h))
+        anchors[hwnd] = (x, y)
+        user32.SetWindowPos(hwnd, None, x, y, w, h, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
+        return
     if WINDOWS[kind]['corner'] == 'topleft':
         x = work.left + round(GAP * scale)
     else:

@@ -442,16 +442,19 @@ html.popup body { padding: 0; min-height: 0; }
 html.popup body > :not(#qaDialog):not(.toast) { display: none !important; }
 html.popup .qa-dialog {
   position: static; display: block; width: auto; max-width: none; margin: 0;
-  padding: 0 14px 8px; border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
+  padding: 0 14px 14px; border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
 }
-/* small: the window's blank top strip (where Chrome's title bar was) is the top padding */
-html.popup .qa-dialog h3 { display: none; }
+/* small, just the task box: the window's blank top strip (where Chrome's title bar was) is the
+   top padding, and the sides and bottom are padded to about match it, so it reads as one even
+   card. The project goes in the text (#school); the help line is left out (Esc still closes). */
+html.popup .qa-dialog h3, html.popup .qa-dialog .qa-proj, html.popup .qa-dialog .qa-help { display: none; }
 html.popup .qa-dialog .qa-row input { height: 30px; }
 html.popup .qa-dialog .qa-row button { height: 30px; }
-html.popup .qa-dialog .qa-preview { margin-top: 6px; min-height: 22px; }
+html.popup .qa-dialog .qa-preview { margin-top: 4px; min-height: 18px; height: 18px; flex-wrap: nowrap; overflow: hidden; }   /* one line */
+html.popup .qa-dialog .chip { flex: none; }
+html.popup .qa-dialog .chip.title { display: none; }   /* it repeats the box */
 html.popup .qa-dialog .qa-preview:empty { display: flex; }
-html.popup .qa-dialog .chip { height: 22px; padding: 0 8px; }
-html.popup .qa-dialog .qa-help { margin-top: 4px; font-size: 11.5px; line-height: 1.5; }
+html.popup .qa-dialog .chip { height: 18px; padding: 0 6px; font-size: 11.5px; }
 
 /* the small always-on-top timer (./?popup=timer, shown by the global Ctrl+0 hotkey) */
 .mini-timer[hidden] { display: none; }
@@ -493,7 +496,7 @@ html.mt-compact .mini-timer { width: 100vw; height: 100vh; transform: none; padd
 html.mt-compact .mt-main { flex: none; align-items: center; }
 html.mt-compact .mt-actions, html.mt-compact .mt-phase, html.mt-compact .mt-bar,
 html.mt-compact .mt-note, html.mt-compact .mt-modes { display: none; }
-html.mt-compact .mt-time svg { height: 60vh; width: auto; max-width: 90vw; }
+html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 .mt-modes button { transition: background-color .15s ease, color .15s ease, transform .18s cubic-bezier(.2, .8, .3, 1); }
 .mt-modes button:hover { transform: translateX(3px); }
 .mt-modes button small { transition: color .15s ease; }

@@ -92,7 +92,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 if (IS_TIMER_POPUP) {
   const fitTimer = () => {
     const root = document.documentElement;
-    root.classList.toggle('mt-compact', innerWidth < 166);
+    root.classList.toggle('mt-compact', innerWidth < 190);
     root.style.setProperty('--popup-scale', String(Math.min(innerWidth / 222, innerHeight / 76)));
   };
   window.addEventListener('resize', fitTimer);
