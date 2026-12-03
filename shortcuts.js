@@ -35,10 +35,10 @@ function quickAddPreview() {
   const box = $('qaDialogPreview');
   box.textContent = '';
   const raw = $('qaDialogInput').value;
-  if (!raw.trim()) return;
+  // with nothing typed yet it still shows what a task gets by default (due today, low, medium)
   const p = parseQuickAdd(raw);
   const due = p.due || todayKey();
-  box.append(el('span', 'chip title', p.title ? `“${p.title}”` : 'Add a task name'));
+  if (raw.trim()) box.append(el('span', 'chip title', p.title ? `“${p.title}”` : 'Add a task name'));
   box.append(el('span', 'chip', 'Due ' + fmtDue(due)));
   if (p.repeat) box.append(el('span', 'chip', REPEAT_LABEL[p.repeat]));
   box.append(el('span', 'chip pri-chip ' + ((p.priority || 4) <= 2 ? 'hi' : 'lo'), priLabel(p.priority || 4)));
@@ -58,6 +58,66 @@ function openQuickAdd() {
   dlg.showModal();
   $('qaDialogInput').focus();
 }
+
+// Typing "#" suggests a project in faded grey after the cursor: the most used one that starts
+// with what's typed after the #. Tab (or → at the end) fills it in.
+const qaGhost = (() => {
+  const input = $('qaDialogInput');
+  const wrap = el('span', 'qa-ghost-wrap');
+  input.replaceWith(wrap);
+  const ghost = el('span', 'qa-ghost');
+  ghost.setAttribute('aria-hidden', 'true');
+  wrap.append(input, ghost);
+  let rest = '', name = '', typedLen = 0;
+
+  function suggestion() {
+    const v = input.value;
+    if (input.selectionStart !== v.length || input.selectionEnd !== v.length) return '';
+    const m = v.match(/(?:^|\s)#([^#]*)$/);
+    if (!m) return '';
+    const typed = m[1].toLowerCase();
+    if (typed.includes(' ') && !projects().some(p => p.toLowerCase().startsWith(typed))) return '';
+    const uses = {};
+    tasks.items.forEach(t => { if (t.project) uses[t.project] = (uses[t.project] || 0) + 1; });
+    const best = projects()
+      .filter(p => p.toLowerCase().startsWith(typed) && p.length > typed.length)
+      .sort((a, b) => (uses[b] || 0) - (uses[a] || 0) || a.localeCompare(b))[0];
+    name = best || '';
+    typedLen = typed.length;
+    return best ? best.slice(typed.length) : '';
+  }
+
+  function update() {
+    rest = suggestion();
+    ghost.textContent = '';
+    const cs = getComputedStyle(input);   // line up exactly with the typed text
+    ghost.style.font = cs.font;
+    ghost.style.letterSpacing = cs.letterSpacing;
+    ghost.style.paddingLeft = cs.paddingLeft;
+    if (!rest || input.scrollWidth > input.clientWidth) { rest = ''; return; }
+    ghost.append(el('span', 'qa-ghost-typed', input.value), rest);
+  }
+
+  function accept() {
+    if (!rest) return false;
+    input.value = input.value.slice(0, input.value.length - typedLen) + name + ' ';   // the name as it's spelled
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+
+  input.addEventListener('input', update);
+  input.addEventListener('click', update);
+  input.addEventListener('keyup', e => { if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') update(); });
+  input.addEventListener('blur', () => { ghost.textContent = ''; rest = ''; });
+  input.addEventListener('keydown', e => {
+    const atEnd = input.selectionStart === input.value.length;
+    if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'ArrowRight' && atEnd)) {
+      if (accept()) e.preventDefault();
+    }
+  });
+  return { update };
+})();
 
 $('qaDialogInput').addEventListener('input', quickAddPreview);
 $('qaDialogProj').addEventListener('input', quickAddPreview);

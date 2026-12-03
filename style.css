@@ -404,6 +404,12 @@ summary { cursor: pointer; color: var(--muted); }
 .qa-plus { color: var(--accent-soft); font-size: 20px; line-height: 1; font-weight: 400; }
 .qa-row input { flex: 1; min-width: 0; height: 52px; border: 0; padding: 0; background: transparent; font-size: 16px; }
 .qa-row input::placeholder { color: var(--faint); }
+/* the faded #project suggestion behind the quick-add box (shortcuts.js qaGhost) */
+.qa-ghost-wrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.qa-ghost-wrap input { width: 100%; }
+.qa-ghost { position: absolute; inset: 0; display: flex; align-items: center; white-space: pre; overflow: hidden;
+  pointer-events: none; color: var(--faint); font: inherit; }
+.qa-ghost-typed { visibility: hidden; }
 .qa-row input:focus-visible { outline: 0; }
 .qa-preview { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .qa-preview:empty { display: none; }

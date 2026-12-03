@@ -97,7 +97,13 @@ function parseQuickAdd(text) {
   take(/\s!(?:low|lo|l)(?=\s)/i, () => { out.priority = 4; });
   take(/\s[pP]([1-4])(?=\s)/, (_, n) => { out.priority = +n <= 2 ? 1 : 4; });
   take(/\s[dD]([1-3])(?=\s)/, (_, n) => { out.difficulty = DIFF_VALUES[n - 1]; });
-  take(/\s#([\w\-.]+)(?=\s)/, (_, p) => { out.project = p; });
+  // an existing project whose name has spaces ("#Design Team"), longest first, then "#word"
+  const spaced = typeof projects === 'function' ? projects().filter(p => /\s/.test(p)).sort((a, b) => b.length - a.length) : [];
+  for (const name of spaced) {
+    if (out.project) break;
+    take(new RegExp(`\\s#(${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=\\s)`, 'i'), () => { out.project = name; });
+  }
+  if (!out.project) take(/\s#([\w\-.]+)(?=\s)/, (_, p) => { out.project = p; });
   // repeats: "every day", "daily", "weekdays", "every 2 weeks", "monthly"...
   // "every mon" repeats weekly and leaves "mon" behind so it also sets the due date
   take(new RegExp(`\\severy\\s+(${WD_RE})(?=\\s)`, 'i'), (_, d) => { out.repeat = 'weekly'; return ` ${d} `; });
