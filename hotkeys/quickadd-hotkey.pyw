@@ -6,8 +6,8 @@
 #               shows the session running in the app, or lets you start one.
 # Both stay on top of every window until then: while one is meant to be up it can't be
 # minimised or hidden behind other windows (it's put back within a second).
-# Neither has a title bar or buttons (a blank strip in the page's colour is left where the
-# title bar was), both have rounded corners, neither can be resized,
+# Neither has a title bar or buttons (Chrome's blank strip where the title bar was sits above
+# the top of the screen), both have rounded corners, neither can be resized,
 # maximised, moved or closed with the mouse, and neither shows on the taskbar or in Alt+Tab.
 #
 # Each window is opened once, hidden, when this starts, and after that only shown and hidden,
@@ -244,7 +244,11 @@ def place(hwnd, monitor, kind):
         x = work.left + round(GAP * scale)
     else:
         x = work.left + (work.right - work.left - w) // 2
-    y = work.top + round(GAP * scale)
+    # Chrome still draws a strip where its title bar was, and it can't be cut off: Chrome
+    # draws through DirectComposition, which ignores the window's cut (cut()). So the window
+    # hangs from the top of the screen with that strip above the edge, leaving a sliver as
+    # thin as the side edges: an even frame all round, with no bar.
+    y = work.top - mt + ml
     anchors[hwnd] = (x, y)
     user32.SetWindowPos(hwnd, None, x, y, w, h, 0x0014)   # SWP_NOZORDER | SWP_NOACTIVATE
     # Going to a screen with different scaling makes Chrome resize the window, which can shift

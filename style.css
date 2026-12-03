@@ -484,20 +484,13 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 .mt-actions button { height: 23px; min-width: 66px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
 
 /* both popups: while the cursor is over the window its contents grow slightly (from 95% to
-   full size, with a little spring) and a soft green edge fades in; rows and buttons ease as
-   you point at them. Resting at 95% means nothing is cut off at full size. The reduced-motion
+   full size, with a little spring); rows and buttons ease as you point at them. Resting at 95% means nothing is cut off at full size. The reduced-motion
    rule at the end of this file turns the motion off. */
 html.popup .qa-dialog, html.popup-timer .mini-timer {
   transform: scale(.95); transform-origin: 50% 50%;
   transition: transform .38s cubic-bezier(.22, 1.25, .36, 1);
 }
 html.popup body:hover .qa-dialog, html.popup-timer body:hover .mini-timer { transform: scale(1); }
-html.popup body::after, html.popup-timer body::after {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), inset 0 0 18px color-mix(in srgb, var(--accent) 16%, transparent);
-  opacity: 0; transition: opacity .25s ease;
-}
-html.popup body:hover::after, html.popup-timer body:hover::after { opacity: 1; }
 .mt-modes button { transition: background-color .15s ease, color .15s ease, transform .18s cubic-bezier(.2, .8, .3, 1); }
 .mt-modes button:hover { transform: translateX(3px); }
 .mt-modes button small { transition: color .15s ease; }
