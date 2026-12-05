@@ -91,6 +91,20 @@ for fn, args in {
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, 'quickadd-hotkey.json')
+# pythonw has nowhere to show an error, so they go here (kept short)
+LOG = os.path.join(os.environ.get('LOCALAPPDATA', HERE), 'Pomegranate', 'quickadd-hotkey.log')
+
+
+def log_error(where):
+    import traceback
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        if os.path.exists(LOG) and os.path.getsize(LOG) > 200_000:
+            os.replace(LOG, LOG + '.old')
+        with open(LOG, 'a', encoding='utf-8') as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {where}\n{traceback.format_exc()}\n")
+    except Exception:
+        pass
 
 
 def message(text):
@@ -856,6 +870,7 @@ class Pill:
         self.big = None
         self.last = time.monotonic()
         self.hide_at = 0.0    # hide it then: the full timer just took over and has had time to draw
+        self.ontop = 0.0      # when it was last put back on top
 
     def create(self):
         token = ctypes.c_size_t()
@@ -999,8 +1014,7 @@ def pill_tick():
         if pill.active:
             pill.active = False
             if up['timer'] and hwnd and not user32.IsWindowVisible(hwnd):
-                place(hwnd, main_monitor(), 'timer')
-                show_window(hwnd, 'timer')
+                ask_main(WM_SHOW_FULL)
         return
     paused = project(s, int(time.time() * 1000))['st'] == 'PAUSED'
     pt = wintypes.POINT()
@@ -1019,11 +1033,10 @@ def pill_tick():
         pill.big = (wr.left, max(wr.top, pill_work_top()), wr.right, wr.bottom)
         pill.t, pill.active, pill.hide_at = 1.0, True, 0.0
         pill.show(text, s['dark'], paused)   # up first, so nothing shows through in between
-        user32.ShowWindow(hwnd, SW_HIDE)
+        ask_main(WM_HIDE_FULL)
         return
     goal = 1.0 if pill.over(pt) else 0.0
-    if goal and pill.t == 0.0:   # just pointed at: where the full timer will be
-        place(hwnd, main_monitor(), 'timer')
+    if goal and pill.t == 0.0:   # just pointed at: where the full timer will be (it's kept there, hidden)
         wr = RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(wr))
         pill.big = (wr.left, max(wr.top, pill_work_top()), wr.right, wr.bottom)
@@ -1032,8 +1045,50 @@ def pill_tick():
     pill.show(text, s['dark'], paused)
     if goal and pill.t >= 1.0:   # grown to its box: the full timer takes over, on top
         pill.active = False
+        ask_main(WM_SHOW_FULL)
+        pill.hide_at = now + 0.3
+    if now - pill.ontop > 1 and user32.IsWindowVisible(pill.hwnd):   # above windows opened since
+        pill.ontop = now
+        user32.SetWindowPos(pill.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+
+
+# The digits window runs on a thread of its own, so it always answers Windows. Moving and showing
+# Chrome's windows waits on Chrome, which can stall for seconds (waking from sleep, say): on the
+# same thread the digits looked frozen and Windows closed the whole helper. So this thread only
+# asks the main thread (which has no windows of its own) to show or hide the full timer.
+WM_SHOW_FULL, WM_HIDE_FULL = 0x8001, 0x8002   # WM_APP + 1, + 2
+main_thread = {'id': 0}
+
+
+def ask_main(message):
+    user32.PostThreadMessageW(main_thread['id'], message, 0, 0)
+
+
+def on_ask(message):
+    """On the main thread: the full timer back (pointed at, or the session ended) or hidden."""
+    hwnd = known.get('timer')
+    if not hwnd:
+        return
+    if message == WM_SHOW_FULL:
+        place(hwnd, main_monitor(), 'timer')
         show_window(hwnd, 'timer')
-        pill.hide_at = now + 0.15
+    else:
+        user32.ShowWindow(hwnd, SW_HIDE)
+        grow[hwnd] = 0.0
+        place(hwnd, main_monitor(), 'timer')   # back to its resting size, ready to come back
+
+
+def pill_thread():
+    pill.create()
+    user32.SetTimer(None, 0, 15, None)   # pill_tick
+    msg = wintypes.MSG()
+    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        if msg.message == WM_TIMER and not msg.hWnd:
+            try:
+                pill_tick()
+            except Exception:
+                log_error('small timer')
+        user32.DispatchMessageW(ctypes.byref(msg))
 
 
 def pill_work_top():
@@ -1052,13 +1107,12 @@ def on_hotkey(cfg, kind):
         up[kind] = False
         user32.ShowWindow(hwnd, SW_HIDE)   # pressed again: hide it
         if kind == 'timer':
-            pill.active = False
-            pill.hide()
+            pill.active = False   # its thread hides the digits (up is off)
     elif kind == 'timer' and session_of(title_of(hwnd)):
         up[kind] = True   # a session is running: straight to its digits (pill_tick)
         known[kind] = hwnd
+        pill.t, pill.hide_at = 0.0, 0.0
         pill.active = True
-        pill_tick()
     else:
         # the task box on the screen the mouse is on; the timer on the main screen
         place(hwnd, mouse_monitor() if kind == 'add' else main_monitor(), kind)
@@ -1078,8 +1132,6 @@ def check_windows():
         hide_from_taskbar(hwnd)
         fit(hwnd, kind)
         if kind == 'timer' and pill.active:   # hidden on purpose: its digits are up instead
-            if user32.IsWindowVisible(pill.hwnd):
-                user32.SetWindowPos(pill.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
             continue
         if up[kind]:
             if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
@@ -1138,18 +1190,20 @@ def main():
             up[kind] = True
             pill.active = True
 
-    pill.create()
-    every_second = user32.SetTimer(None, 0, 1000, None)   # check_windows
-    user32.SetTimer(None, 0, 15, None)                    # pill_tick
+    main_thread['id'] = kernel32.GetCurrentThreadId()
+    threading.Thread(target=pill_thread, daemon=True).start()
+    user32.SetTimer(None, 0, 1000, None)   # check_windows
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
-            on_hotkey(cfg, HOTKEYS[msg.wParam][0])
-        elif msg.message == WM_TIMER and not msg.hWnd:
-            try:
-                check_windows() if msg.wParam == every_second else pill_tick()
-            except Exception:
-                pass   # a window closing midway: try again next time
+        try:
+            if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
+                on_hotkey(cfg, HOTKEYS[msg.wParam][0])
+            elif msg.message in (WM_SHOW_FULL, WM_HIDE_FULL):
+                on_ask(msg.message)
+            elif msg.message == WM_TIMER and not msg.hWnd:
+                check_windows()
+        except Exception:
+            log_error('main')   # a window closing midway, say: carry on
         user32.DispatchMessageW(ctypes.byref(msg))
     for hid in HOTKEYS:
         user32.UnregisterHotKey(None, hid)
