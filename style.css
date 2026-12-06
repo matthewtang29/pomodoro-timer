@@ -727,9 +727,12 @@ button.tl-itext:hover:not(:disabled) { background: none; color: var(--accent-sof
 .tl-ev.done .tl-evdot { background: var(--accent); }
 .tl-ev.star .tl-evdot { width: 14px; height: 14px; left: -7px; top: -7px; background: var(--accent-soft); border-color: var(--accent-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 /* the short stem from the dot to its card */
-.tl-ev::before { content: ''; position: absolute; left: -.5px; width: 1px; height: 14px; background: var(--line); }
-.tl-ev.above::before { bottom: 6px; }
-.tl-ev.below::before { top: 6px; }
+/* a small arrow from the card down (or up) to its dot */
+.tl-evtail { position: absolute; left: -6px; width: 0; height: 0; border: 6px solid transparent; }
+.tl-ev.above .tl-evtail { top: -16px; border-bottom: 0; border-top: 7px solid color-mix(in srgb, var(--accent) 70%, transparent); }
+.tl-ev.below .tl-evtail { top: 9px; border-top: 0; border-bottom: 7px solid color-mix(in srgb, var(--accent) 70%, transparent); }
+.tl-ev.star .tl-evtail { border-top-color: var(--accent-soft); }
+.tl-ev.star.below .tl-evtail { border-top-color: transparent; border-bottom-color: var(--accent-soft); }
 .tl-evcard {
   position: absolute; display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 6px 10px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
@@ -759,7 +762,7 @@ button.tl-itext:hover:not(:disabled) { background: none; color: var(--accent-sof
 .tl-pline.vert .tl-pline-in { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding-left: 18px; border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); margin-left: 6px; }
 .tl-pline.vert .tl-pl-line { display: none; }
 .tl-pline.vert .tl-ev { position: relative; width: auto; height: auto; }
-.tl-pline.vert .tl-ev::before { display: none; }
+.tl-pline.vert .tl-evtail { display: none; }
 .tl-pline.vert .tl-evdot { left: -26px; top: 10px; }
 .tl-pline.vert .tl-ev.star .tl-evdot { left: -27px; top: 9px; }
 .tl-pline.vert .tl-evcard { position: static; }

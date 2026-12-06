@@ -521,7 +521,7 @@ function tlLine(n, y, dated) {
       row.append(tlCheck(it), t, tlStarBtn(it), tlDelBtn(n.items, it));
       card.append(row);
     });
-    ev.append(card);
+    ev.append(card, el('i', 'tl-evtail'));
     inner.append(ev);
     return { ev, card, t: p.date.getTime() };
   });
@@ -570,13 +570,13 @@ function tlLine(n, y, dated) {
     nodes.forEach((nd, i) => { nd.card.style.cssText = `width:${box[i].w}px;left:${box[i].left}px`; });
     let up = 0, down = 0;
     nodes.forEach((nd, i) => { const h = nd.card.offsetHeight; if (i % 2) down = Math.max(down, h); else up = Math.max(up, h); });
-    const ly = up + 22;
+    const ly = up + 18;
     inner.style.width = width + 'px';
-    inner.style.height = (ly + 22 + down + 4) + 'px';
+    inner.style.height = (ly + 18 + down + 4) + 'px';
     line.style.cssText = `top:${ly}px;left:${x[0]}px;width:${x[x.length - 1] - x[0]}px`;
     nodes.forEach((nd, i) => {
       nd.ev.style.cssText = `left:${x[i]}px;top:${ly}px`;
-      nd.card.style.top = `${i % 2 ? 20 : -20 - nd.card.offsetHeight}px`;
+      nd.card.style.top = `${i % 2 ? 16 : -16 - nd.card.offsetHeight}px`;
     });
     if (today) {
       let i = 0;
