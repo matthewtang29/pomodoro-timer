@@ -215,7 +215,7 @@ function renderTimeline() {
 
 // " · 3/8" when a goal has checklist items
 function goalProgress(g) {
-  const items = (g.areas || []).flatMap(a => a.items || []);
+  const items = (g.areas || []).flatMap(tlAllItems);
   return items.length ? ` · ${items.filter(i => i.done).length}/${items.length}` : '';
 }
 
@@ -279,6 +279,161 @@ function tlRemove(list, x, what) {
   toast(`${what} deleted`, 'Undo', () => { list.splice(i, 0, x); saveGoals(); renderTimeline(); });
 }
 
+// every step under an area, its sub-areas included
+function tlAllItems(n) {
+  return (n.items || []).concat(...(n.children || []).map(tlAllItems));
+}
+
+// "Jan 17", "Early Apr", "Mid-May", "May–Jun" → a date in year y; "Weekly" → null
+const TL_MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function tlParseWhen(s, y) {
+  const m = /^(?:(early|mid|late)[\s-]+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+(\d{1,2})(?!\d))?(?![a-z])/i.exec((s || '').trim());
+  if (!m) return null;
+  const day = m[3] ? Number(m[3]) : { early: 5, mid: 15, late: 25 }[(m[1] || 'mid').toLowerCase()];
+  return { date: new Date(y, TL_MON.indexOf(m[2].toLowerCase()), day), exact: !!m[3] };
+}
+
+// the dated steps of one area drawn on a line across the goal's months
+function tlTimeline(g, items) {
+  const start = new Date(g.year, g.from, 1), end = new Date(g.year, g.to + 1, 1);
+  const pts = items.map(it => ({ it, p: tlParseWhen(it.when, g.year) }))
+    .filter(x => x.p && x.p.date >= start && x.p.date < end)
+    .map(x => ({ ...x, f: (x.p.date - start) / (end - start) }))
+    .sort((a, b) => a.f - b.f);
+  if (!pts.length) return null;
+  const pct = f => `${(f * 100).toFixed(2)}%`;
+  const scroll = el('div', 'tl-scroll');
+  const box = el('div', 'tl-line');
+  for (let m = g.from; m <= g.to; m++) {
+    const f = (new Date(g.year, m, 1) - start) / (end - start);
+    const col = el('div', 'tl-lmonth', MONTH_NAMES[m].slice(0, 3));
+    col.style.left = pct(f);
+    box.append(col);
+  }
+  const now = new Date();
+  if (now >= start && now < end) {
+    const t = el('div', 'tl-lnow');
+    t.style.left = pct((now - start) / (end - start));
+    t.title = 'Today';
+    box.append(t);
+  }
+  const axis = el('div', 'tl-laxis');
+  axis.style.left = pct(pts[0].f);
+  axis.style.width = pct(pts[pts.length - 1].f - pts[0].f);
+  box.append(axis);
+  // labels take the first of three rows where they don't run into the one before
+  const lastInLane = [-1, -1, -1];
+  pts.forEach(({ it, p, f }) => {
+    let lane = lastInLane.findIndex(x => f - x > 0.11);
+    if (lane < 0) lane = lastInLane.indexOf(Math.min(...lastInLane));
+    lastInLane[lane] = f;
+    const b = el('button', 'tl-pt' + (it.done ? ' done' : '') + (p.exact ? '' : ' approx'));
+    b.type = 'button';
+    b.style.left = pct(f);
+    b.dataset.lane = String(lane);
+    b.title = it.text;
+    b.setAttribute('aria-label', `${it.when}: ${it.text}${it.done ? ' (done)' : ''}`);
+    b.append(el('i'), el('span', null, it.when));
+    b.addEventListener('click', () => {
+      tlOpen.add(it.id);
+      renderTimeline();
+      $('calTimeline').querySelector(`[data-item="${CSS.escape(it.id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    box.append(b);
+  });
+  box.style.setProperty('--lanes', String(lastInLane.filter(x => x >= 0).length));
+  scroll.append(box);
+  return scroll;
+}
+
+// one area (or sub-area): a row that opens into its sub-areas, then its steps
+function tlNode(g, n, list) {
+  n.items = n.items || [];
+  const d = el('details', 'tl-area');
+  d.open = tlOpen.has(n.id);
+  d.addEventListener('toggle', () => { d.open ? tlOpen.add(n.id) : tlOpen.delete(n.id); });
+  const sum = el('summary');
+  const st = el('div', 'tl-atext');
+  st.append(el('b', null, n.title));
+  if (n.sub) st.append(el('span', null, n.sub));
+  const all = tlAllItems(n);
+  sum.append(st, el('span', 'tl-count', all.length ? `${all.filter(i => i.done).length}/${all.length}` : ''));
+  d.append(sum);
+
+  const body = el('div', 'tl-abody');
+  if (tlItemEdit === n.id) {
+    body.append(tlInline([
+      { key: 'title', label: 'Name', value: n.title },
+      { key: 'sub', label: 'One-line goal (optional)', value: n.sub, wide: true },
+    ], v => { n.title = v.title; n.sub = v.sub || undefined; }, () => tlRemove(list, n, 'Area')));
+  }
+  (n.children || []).forEach(c => body.append(tlNode(g, c, n.children)));
+  // the last level: its dated steps as a timeline
+  if (!(n.children || []).length) { const line = tlTimeline(g, n.items); if (line) body.append(line); }
+
+  const ul = el('ul', 'tl-items');
+  n.items.forEach(it => {
+    const li = el('li', 'tl-item' + (it.done ? ' done' : ''));
+    li.dataset.item = it.id;
+    if (tlItemEdit === it.id) {
+      li.append(tlInline([
+        { key: 'text', label: 'Step', value: it.text, wide: true },
+        { key: 'when', label: 'When (e.g. Jan 31)', value: it.when },
+        { key: 'note', label: 'Details (optional)', value: it.note, wide: true, area: true },
+      ], v => { it.text = v.text; it.when = v.when || undefined; it.note = v.note || undefined; }, () => tlRemove(n.items, it, 'Step')));
+      ul.append(li);
+      return;
+    }
+    const row = el('div', 'tl-irow');
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.checked = !!it.done;
+    cb.setAttribute('aria-label', `Done: ${it.text}`);
+    cb.addEventListener('change', () => { it.done = cb.checked; saveGoals(); renderTimeline(); });
+    row.append(cb);
+    if (it.when) row.append(el('time', null, it.when));
+    const txt = el(it.note ? 'button' : 'span', 'tl-itext', it.text);
+    if (it.note) {
+      txt.type = 'button';
+      txt.setAttribute('aria-expanded', String(tlOpen.has(it.id)));
+      txt.addEventListener('click', () => { tlOpen.has(it.id) ? tlOpen.delete(it.id) : tlOpen.add(it.id); renderTimeline(); });
+      txt.classList.add('more');
+    }
+    row.append(txt, tlEditBtn('Edit', it.id));
+    li.append(row);
+    if (it.note && tlOpen.has(it.id)) li.append(el('p', 'tl-note', it.note));
+    ul.append(li);
+  });
+  if (n.items.length) body.append(ul);
+
+  const add = el('form', 'tl-add');
+  add.autocomplete = 'off';
+  const ai = el('input');
+  ai.placeholder = 'Add a step or a sub-area';
+  ai.setAttribute('aria-label', `Add to ${n.title}`);
+  ai.dataset.node = n.id;
+  const ab = el('button', 'small', 'Add step'); ab.type = 'submit'; ab.value = 'step';
+  const as = el('button', 'small', 'Add sub-area'); as.type = 'submit'; as.value = 'sub';
+  add.append(ai, ab, as);
+  if (tlItemEdit !== n.id) add.append(tlEditBtn('Edit', n.id));
+  add.addEventListener('submit', e => {
+    e.preventDefault();
+    const t = ai.value.trim();
+    if (!t) { ai.focus(); return; }
+    if (e.submitter && e.submitter.value === 'sub') {
+      const c = { id: goalId('a'), title: t, items: [] };
+      (n.children = n.children || []).push(c);
+      tlOpen.add(c.id);
+    } else n.items.push({ id: goalId('i'), text: t });
+    saveGoals();
+    renderTimeline();
+    $('calTimeline').querySelector(`input[data-node="${CSS.escape(n.id)}"]`)?.focus();
+  });
+  body.append(add);
+  d.append(body);
+  return d;
+}
+
 function goalDetail(g) {
   g.areas = g.areas || [];
   const wrap = el('section', 'tl-detail box pad');
@@ -292,82 +447,7 @@ function goalDetail(g) {
   wrap.append(head);
 
   if (!g.areas.length) wrap.append(el('p', 'tl-intro', 'Split this goal into areas, like Projects, Fitness and People, then add steps to each.'));
-
-  g.areas.forEach(a => {
-    a.items = a.items || [];
-    const d = el('details', 'tl-area');
-    d.open = tlOpen.has(a.id);
-    d.addEventListener('toggle', () => { d.open ? tlOpen.add(a.id) : tlOpen.delete(a.id); });
-    const sum = el('summary');
-    const st = el('div', 'tl-atext');
-    st.append(el('b', null, a.title));
-    if (a.sub) st.append(el('span', null, a.sub));
-    const done = a.items.filter(i => i.done).length;
-    sum.append(st, el('span', 'tl-count', a.items.length ? `${done}/${a.items.length}` : ''));
-    d.append(sum);
-
-    const body = el('div', 'tl-abody');
-    if (tlItemEdit === a.id) {
-      body.append(tlInline([
-        { key: 'title', label: 'Area name', value: a.title },
-        { key: 'sub', label: 'One-line goal for this area', value: a.sub, wide: true },
-      ], v => { a.title = v.title; a.sub = v.sub || undefined; }, () => tlRemove(g.areas, a, 'Area')));
-    }
-    const ul = el('ul', 'tl-items');
-    a.items.forEach(it => {
-      const li = el('li', 'tl-item' + (it.done ? ' done' : ''));
-      if (tlItemEdit === it.id) {
-        li.append(tlInline([
-          { key: 'text', label: 'Step', value: it.text, wide: true },
-          { key: 'when', label: 'When (e.g. Jan 31)', value: it.when },
-          { key: 'note', label: 'Details (optional)', value: it.note, wide: true, area: true },
-        ], v => { it.text = v.text; it.when = v.when || undefined; it.note = v.note || undefined; }, () => tlRemove(a.items, it, 'Step')));
-        ul.append(li);
-        return;
-      }
-      const row = el('div', 'tl-irow');
-      const cb = el('input');
-      cb.type = 'checkbox';
-      cb.checked = !!it.done;
-      cb.setAttribute('aria-label', `Done: ${it.text}`);
-      cb.addEventListener('change', () => { it.done = cb.checked; saveGoals(); renderTimeline(); });
-      row.append(cb);
-      if (it.when) row.append(el('time', null, it.when));
-      const txt = el(it.note ? 'button' : 'span', 'tl-itext', it.text);
-      if (it.note) {
-        txt.type = 'button';
-        txt.setAttribute('aria-expanded', String(tlOpen.has(it.id)));
-        txt.addEventListener('click', () => { tlOpen.has(it.id) ? tlOpen.delete(it.id) : tlOpen.add(it.id); renderTimeline(); });
-        txt.classList.add('more');
-      }
-      row.append(txt, tlEditBtn('Edit', it.id));
-      li.append(row);
-      if (it.note && tlOpen.has(it.id)) li.append(el('p', 'tl-note', it.note));
-      ul.append(li);
-    });
-    body.append(ul);
-
-    const add = el('form', 'tl-add');
-    add.autocomplete = 'off';
-    const ai = el('input');
-    ai.placeholder = 'Add a step';
-    ai.setAttribute('aria-label', `Add a step to ${a.title}`);
-    const ab = el('button', 'small', 'Add'); ab.type = 'submit';
-    add.append(ai, ab);
-    if (tlItemEdit !== a.id) add.append(tlEditBtn('Edit area', a.id));
-    add.addEventListener('submit', e => {
-      e.preventDefault();
-      const t = ai.value.trim();
-      if (!t) return;
-      a.items.push({ id: goalId('i'), text: t });
-      saveGoals();
-      renderTimeline();
-      $('calTimeline').querySelector(`[aria-label="Add a step to ${CSS.escape(a.title)}"]`)?.focus();
-    });
-    body.append(add);
-    d.append(body);
-    wrap.append(d);
-  });
+  g.areas.forEach(a => wrap.append(tlNode(g, a, g.areas)));
 
   const addA = el('form', 'tl-add');
   addA.autocomplete = 'off';
