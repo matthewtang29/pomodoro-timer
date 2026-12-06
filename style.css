@@ -1049,6 +1049,13 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .db-tfit > #dbTaskList { position: absolute; inset: 0; overflow: hidden; }
 
 /* plan your day: add form + a one-day calendar (block height = its length; PLAN_HOUR_PX in dashboard.js) */
+.pl-nav { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin: -2px 0 -4px; }
+.pl-nav button { height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; font-size: 12px; font-weight: 500; color: var(--muted); }
+.pl-nav #plPrev, .pl-nav #plNext { width: 22px; padding: 0; font-size: 15px; line-height: 1; }
+.pl-nav button:hover:not(:disabled) { background: var(--grid); color: var(--text); }
+.pl-nav button:disabled { opacity: .35; }
+.pl-nav #plDay { flex: 1; }
+.pl-nav #plDay.off { color: var(--text); font-weight: 600; }
 .pl-add { display: flex; flex-wrap: wrap; gap: 8px; }
 .pl-add input[type="text"] { flex: 1 1 100%; min-width: 0; }
 .pl-times { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; min-width: 0; }

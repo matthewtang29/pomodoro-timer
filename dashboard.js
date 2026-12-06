@@ -263,11 +263,21 @@ const PLAN_KEY = 'pomodoro-plan-v2';
 const PLAN_KEY_V1 = 'pomodoro-plan-v1';    // { days: { 'YYYY-MM-DD': [block] } }, device-only
 const PLAN_HOUR_PX = 48;                   // height of one hour on the calendar
 const PLAN_COLORS = ['sage', 'peach', 'butter'];
-let dayPlan = loadPlan();
-let planScrolledAt = 0;
-
+const PLAN_BACK = 2, PLAN_AHEAD = 1;       // days you can step back to / ahead to from today
 const planBlockOk = b => isPlainObj(b) && typeof b.day === 'string' && typeof b.title === 'string' &&
   /^\d\d:\d\d$/.test(b.start) && /^\d\d:\d\d$/.test(b.end);
+// (after planBlockOk: loadPlan uses it, and a const can't be used before its line)
+let dayPlan = loadPlan();
+let planScrolledAt = 0;
+let planOffset = 0;                        // the day shown, in days from today
+const planDayKey = () => shiftKey(todayKey(), planOffset);
+function planDayName(off) {
+  if (off === 0) return 'Today';
+  if (off === 1) return 'Tomorrow';
+  if (off === -1) return 'Yesterday';
+  return fmtDay(shiftKey(todayKey(), off), todayKey());
+}
+
 function loadPlan() {
   const out = { blocks: {} };
   try {
@@ -322,11 +332,12 @@ function fmtSpan(a, b) {
 }
 
 // Default times: right after the last block that is still running or ahead, else the next half hour.
+// On another day there is no "now": after that day's last block, else 9 AM.
 function planDefaultTimes() {
-  const n = nowMin();
-  let s = Math.ceil(n / 30) * 30;
-  const ends = planBlocks(todayKey()).map(planEnd).filter(e => e > n);
-  if (ends.length) s = Math.max(s, Math.max(...ends));
+  const n = planOffset === 0 ? nowMin() : 0;
+  let s = planOffset === 0 ? Math.ceil(n / 30) * 30 : 540;
+  const ends = planBlocks(planDayKey()).map(planEnd).filter(e => e > n);
+  if (ends.length) s = planOffset === 0 ? Math.max(s, Math.max(...ends)) : Math.max(...ends);
   planSetTimes(Math.min(s, 1380));
 }
 // Fills in start and an end an hour later. The end then follows the start (an hour after it)
@@ -359,9 +370,16 @@ function planLayout(list) {
 }
 
 function renderPlan(openTasks) {
-  const today = todayKey();
-  const list = planBlocks(today);
+  const list = planBlocks(planDayKey());
   const cal = $('plCal');
+
+  // day switcher
+  $('plDay').textContent = planDayName(planOffset);
+  $('plDay').classList.toggle('off', planOffset !== 0);
+  $('plDay').setAttribute('aria-label', planOffset ? `${fmtDay(planDayKey(), todayKey())}, back to today` : 'Today');
+  $('plPrev').disabled = planOffset <= -PLAN_BACK;
+  $('plNext').disabled = planOffset >= PLAN_AHEAD;
+  cal.setAttribute('aria-label', `${planDayName(planOffset)}'s plan`);
 
   const total = list.reduce((a, b) => a + planEnd(b) - planStart(b), 0);
   $('dbPlanSum').textContent = total ? `${fmtDuration(total)} planned` : '';
@@ -401,7 +419,8 @@ function renderPlan(openTasks) {
 
   const layer = grid.querySelector('.pl-blocks');
   layer.textContent = '';
-  const n = nowMin();
+  // an earlier day is all past; a later day has nothing past or running
+  const n = planOffset < 0 ? 1440 : planOffset > 0 ? -1 : nowMin();
   const lay = planLayout(list);
   list.forEach(b => {
     const s = planStart(b), e = planEnd(b), { col, n: cols } = lay.get(b);
@@ -438,15 +457,20 @@ function renderPlan(openTasks) {
   });
   planNowLine();
 
-  // bring the current hour into view when the page is opened (not on every redraw)
+  // bring the current hour (another day: its first block, else 8 AM) into view when the page
+  // is opened or the day is switched (not on every redraw)
   if (Date.now() - planScrolledAt > 5 * 60e3 && cal.offsetParent) {
     planScrolledAt = Date.now();
-    cal.scrollTop = Math.max(0, (n / 60 - 1.5) * PLAN_HOUR_PX);
+    const at = planOffset === 0 ? n : list.length ? planStart(list[0]) + 90 : 570;
+    cal.scrollTop = Math.max(0, (at / 60 - 1.5) * PLAN_HOUR_PX);
   }
 }
 function planNowLine() {
   const line = document.querySelector('#plCal .pl-now');
   if (!line) return;
+  line.hidden = planOffset !== 0;
+  document.querySelectorAll('#plCal .pl-hlabel').forEach(l => { l.style.visibility = ''; });
+  if (planOffset !== 0) return;
   const n = nowMin();
   line.style.top = n / 60 * PLAN_HOUR_PX + 'px';
   line.firstChild.textContent = fmtTimeOfDay(minToHHMM(n));
@@ -462,7 +486,7 @@ $('plForm').addEventListener('submit', e => {
   const start = $('plStart').value, end = $('plEnd').value;
   if (!title) return err('Give the block a name.');
   if (!start || !end) return err('Pick a start and an end time.');
-  const b = { day: todayKey(), title, start, end, done: false };
+  const b = { day: planDayKey(), title, start, end, done: false };
   if (planEnd(b) <= planStart(b)) return err('The end time has to be after the start.');
   b.color = PLAN_COLORS[planBlocks(b.day).length % PLAN_COLORS.length];
   dayPlan.blocks[Date.now().toString(36) + Math.random().toString(36).slice(2, 6)] = b;
@@ -478,6 +502,21 @@ $('plForm').addEventListener('submit', e => {
   if (top < cal.scrollTop || top > cal.scrollTop + cal.clientHeight - 40) cal.scrollTop = Math.max(0, top - PLAN_HOUR_PX);
   $('plTitle').focus();
 });
+// switching days keeps a typed name but moves the times to the new day's default
+function planGoTo(off) {
+  off = Math.max(-PLAN_BACK, Math.min(PLAN_AHEAD, off));
+  if (off === planOffset) return;
+  planOffset = off;
+  planScrolledAt = 0;
+  planEndTouched = false;
+  $('plErr').hidden = true;
+  planDefaultTimes();
+  renderDashboard();
+}
+$('plPrev').addEventListener('click', () => planGoTo(planOffset - 1));
+$('plNext').addEventListener('click', () => planGoTo(planOffset + 1));
+$('plDay').addEventListener('click', () => planGoTo(0));
+
 ['plStart', 'plEnd', 'plTitle'].forEach(id => $(id).addEventListener('input', () => { $('plErr').hidden = true; }));
 $('plEnd').addEventListener('input', () => { planEndTouched = !!$('plEnd').value; });
 $('plStart').addEventListener('input', () => {

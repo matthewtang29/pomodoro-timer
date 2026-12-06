@@ -22,7 +22,7 @@
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.12.03j">
+<link rel="stylesheet" href="style.css?v=2026.12.05a">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -207,6 +207,11 @@
 
       <section class="db-card db-plan">
         <div class="db-head"><h3>Plan your day</h3><span id="dbPlanSum"></span><button type="button" class="db-link" data-goto="tasks">Tasks →</button></div>
+        <div class="pl-nav" role="group" aria-label="Day to plan">
+          <button type="button" id="plPrev" aria-label="Previous day">‹</button>
+          <button type="button" id="plDay" title="Back to today">Today</button>
+          <button type="button" id="plNext" aria-label="Next day">›</button>
+        </div>
         <form class="pl-add" id="plForm" autocomplete="off">
           <input type="text" id="plTitle" list="plTaskList" placeholder="What are you doing?" maxlength="80" aria-label="Task" required>
           <datalist id="plTaskList"></datalist>
@@ -615,27 +620,27 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.12.03j"></script>
-<script src="claudestatus.js?v=2026.12.03j"></script>
-<script src="app.js?v=2026.12.03j"></script>
-<script src="localtimer.js?v=2026.12.03j"></script>
-<script src="notify.js?v=2026.12.03j"></script>
-<script src="score.js?v=2026.12.03j"></script>
-<script src="analytics.js?v=2026.12.03j"></script>
-<script src="tasks.js?v=2026.12.03j"></script>
-<script src="calendar.js?v=2026.12.03j"></script>
-<script src="journal.js?v=2026.12.03j"></script>
-<script src="journalvideo.js?v=2026.12.03j"></script>
-<script src="habits.js?v=2026.12.03j"></script>
-<script src="sleep.js?v=2026.12.03j"></script>
-<script src="dashboard.js?v=2026.12.03j"></script>
-<script src="points.js?v=2026.12.03j"></script>
-<script src="sync.js?v=2026.12.03j"></script>
-<script src="livesync.js?v=2026.12.03j"></script>
-<script src="push.js?v=2026.12.03j"></script>
-<script src="theme.js?v=2026.12.03j"></script>
-<script src="shortcuts.js?v=2026.12.03j"></script>
-<script src="minitimer.js?v=2026.12.03j"></script>
-<script src="main.js?v=2026.12.03j"></script>
+<script src="boardsync.js?v=2026.12.05a"></script>
+<script src="claudestatus.js?v=2026.12.05a"></script>
+<script src="app.js?v=2026.12.05a"></script>
+<script src="localtimer.js?v=2026.12.05a"></script>
+<script src="notify.js?v=2026.12.05a"></script>
+<script src="score.js?v=2026.12.05a"></script>
+<script src="analytics.js?v=2026.12.05a"></script>
+<script src="tasks.js?v=2026.12.05a"></script>
+<script src="calendar.js?v=2026.12.05a"></script>
+<script src="journal.js?v=2026.12.05a"></script>
+<script src="journalvideo.js?v=2026.12.05a"></script>
+<script src="habits.js?v=2026.12.05a"></script>
+<script src="sleep.js?v=2026.12.05a"></script>
+<script src="dashboard.js?v=2026.12.05a"></script>
+<script src="points.js?v=2026.12.05a"></script>
+<script src="sync.js?v=2026.12.05a"></script>
+<script src="livesync.js?v=2026.12.05a"></script>
+<script src="push.js?v=2026.12.05a"></script>
+<script src="theme.js?v=2026.12.05a"></script>
+<script src="shortcuts.js?v=2026.12.05a"></script>
+<script src="minitimer.js?v=2026.12.05a"></script>
+<script src="main.js?v=2026.12.05a"></script>
 </body>
 </html>
