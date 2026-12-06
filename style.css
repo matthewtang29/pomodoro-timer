@@ -710,6 +710,55 @@ button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underl
 .tl-star { flex: none; width: 28px; height: 22px; padding: 0; border: 0; background: none; font-size: 15px; line-height: 1; color: var(--faint); }
 .tl-star:hover:not(:disabled) { background: none; color: var(--text); }
 .tl-star[aria-pressed=true] { color: var(--accent-soft); }
+/* a project's dated steps on a line that fills the width; cards above and below */
+.tl-steps { display: flex; flex-direction: column; gap: 10px; }
+.tl-pline { overflow-x: auto; padding: 4px 0; }
+.tl-pline-in { position: relative; min-height: 120px; }
+.tl-pl-line { position: absolute; height: 2px; margin-top: -1px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.tl-ev { position: absolute; width: 0; height: 0; }
+.tl-evdot {
+  position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box;
+  background: var(--surface); border: 2px solid var(--accent); z-index: 1;
+}
+.tl-ev.done .tl-evdot { background: var(--accent); }
+.tl-ev.star .tl-evdot { width: 14px; height: 14px; left: -7px; top: -7px; background: var(--accent-soft); border-color: var(--accent-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+/* the short stem from the dot to its card */
+.tl-ev::before { content: ''; position: absolute; left: -.5px; width: 1px; height: 14px; background: var(--line); }
+.tl-ev.above::before { bottom: 6px; }
+.tl-ev.below::before { top: 6px; }
+.tl-evcard {
+  position: absolute; display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 6px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+}
+.tl-ev.star .tl-evcard { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.tl-evcard time { font-size: 12px; font-weight: 650; color: var(--accent-soft); font-variant-numeric: tabular-nums; }
+.tl-evrow { display: flex; align-items: flex-start; gap: 6px; }
+.tl-evrow input[type=checkbox] { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--accent); }
+.tl-evtext {
+  flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: none; text-align: left; font-weight: 400;
+  font-size: 13px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere;
+}
+.tl-evtext:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.tl-evtext.more::after { content: ' ▾'; font-size: 9px; color: var(--faint); }
+.tl-evrow.done .tl-evtext { color: var(--muted); text-decoration: line-through; }
+.tl-evrow.sel .tl-evtext { color: var(--accent-soft); font-weight: 600; }
+.tl-evrow .tl-star { width: 20px; height: 18px; font-size: 13px; }
+.tl-pl-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid #e5484d; z-index: 0; pointer-events: none; }
+.tl-pl-today span { position: absolute; top: 0; left: 4px; font-size: 11px; font-weight: 600; color: #e5484d; }
+.tl-selpanel { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
+.tl-selhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tl-selhead b { font-size: 14px; font-weight: 600; }
+.tl-selhead .tl-edit { opacity: 1; }
+.tl-selpanel .tl-note { margin: 6px 0 0; }
+/* narrow: the same steps down a vertical line */
+.tl-pline.vert { overflow: visible; }
+.tl-pline.vert .tl-pline-in { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding-left: 18px; border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); margin-left: 6px; }
+.tl-pline.vert .tl-pl-line { display: none; }
+.tl-pline.vert .tl-ev { position: relative; width: auto; height: auto; }
+.tl-pline.vert .tl-ev::before { display: none; }
+.tl-pline.vert .tl-evdot { left: -26px; top: 10px; }
+.tl-pline.vert .tl-ev.star .tl-evdot { left: -27px; top: 9px; }
+.tl-pline.vert .tl-evcard { position: static; }
 /* key dates in the Year and Month views */
 .cy-day.key { background: color-mix(in srgb, var(--accent) 42%, transparent); color: var(--text); font-weight: 650; }
 .cy-day.key:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -722,7 +771,6 @@ button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underl
 .tl-today.after { margin-left: -2px; }
 .tl-today span { position: absolute; bottom: 5px; left: 6px; font-size: 11.5px; font-weight: 600; color: #e5484d; white-space: nowrap; }
 .tl-today.after span { left: auto; right: 6px; }
-.tl-linebtn[aria-pressed=false] { color: var(--muted); }
 .tl-mshort { display: none; }
 /* too narrow for the boxes beside the board: they go in a row above it */
 @container tl (max-width: 900px) {
