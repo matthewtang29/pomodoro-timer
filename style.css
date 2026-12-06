@@ -125,6 +125,10 @@ a { color: inherit; }
 code, kbd { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text-2); }
 kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
 :focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+/* nothing can be highlighted except text the user types (fields and editable text) */
+* { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable]:not([contenteditable="false"]),
+input *, textarea *, [contenteditable]:not([contenteditable="false"]) * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 
 /* ---------- buttons ---------- */
 button {
@@ -134,7 +138,7 @@ button {
   transition: background-color .15s, border-color .15s, color .15s, opacity .15s;
 }
 button:hover:not(:disabled) { background: var(--hover); }
-button:disabled { opacity: .45; cursor: not-allowed; }
+button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.05); }
 button.small { height: 30px; padding: 0 12px; font-size: 13px; }
@@ -1151,7 +1155,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sync-ids summary { font-size: 12px; }
 .sync-id { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 6px; }
 .sync-id > span { color: var(--muted); }
-.sync-id code { overflow-wrap: anywhere; user-select: all; }
+.sync-id code { overflow-wrap: anywhere; }
 .sync-id button { height: 26px; padding: 0 10px; font-size: 12px; }
 /* shown in a second window when Pomegranate is already open */
 .dup-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: var(--bg); }
