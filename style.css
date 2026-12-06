@@ -563,7 +563,7 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 .cal-year[hidden], .tl[hidden] { display: none; }
 .cy-month { min-width: 0; }
 .cy-name { height: auto; padding: 0 0 4px; border: 0; background: none; font-size: clamp(13px, calc(var(--cyd) * .65), 17px); font-weight: 600; color: var(--text); letter-spacing: -.01em; }
-.cy-name:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.cy-name:hover:not(:disabled) { background: none; color: var(--accent-soft); }
 .cy-name.cur { color: var(--accent-soft); }
 .cy-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 0; text-align: center; }
 .cy-dow { font-size: 10.5px; font-weight: 500; color: var(--faint); padding-bottom: 2px; }
@@ -637,7 +637,7 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 .tl-irow time { flex: none; min-width: 4.5em; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; padding-top: 1px; }
 .tl-itext { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 button.tl-itext { height: auto; padding: 0; border: 0; background: none; text-align: left; font-weight: 400; color: var(--text); }
-button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
+button.tl-itext:hover:not(:disabled) { background: none; color: var(--accent-soft); }
 .tl-itext.more::after { content: ' ▾'; font-size: 10px; color: var(--faint); }
 .tl-itext.more[aria-expanded=true]::after { content: ' ▴'; }
 .tl-item.done .tl-itext, .tl-item.done time { color: var(--muted); text-decoration: line-through; }
@@ -738,7 +738,7 @@ button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underl
   flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: none; text-align: left; font-weight: 400;
   font-size: 13px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere;
 }
-.tl-evtext:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.tl-evtext:hover:not(:disabled) { background: none; color: var(--accent-soft); }
 .tl-evtext.more::after { content: ' ▾'; font-size: 9px; color: var(--faint); }
 .tl-evrow.done .tl-evtext { color: var(--muted); text-decoration: line-through; }
 .tl-evrow.sel .tl-evtext { color: var(--accent-soft); font-weight: 600; }
