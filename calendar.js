@@ -117,21 +117,34 @@ function fitCalYear() {
 window.addEventListener('resize', () => { if (calView === 'year' && !$('calView').hidden) fitCalYear(); });
 
 // ----------------------------------------------------------------- timeline view
-// The year from January to December with a few big goals, each spanning one month or a
-// run of months. Clicking a goal opens it below the board: its areas (Projects, Fitness...)
-// open into checklists, and an item with a note opens once more to show it.
-// A goal: {id, year, title, sub?, from, to, areas?: [{id, title, sub?, items: [{id, text, when?, note?, done?}]}]}
-// Saved on this device only for now (not synced); the backup box copies and imports JSON.
+// The year from January to December, in three sections picked from the boxes on the right:
+// Locking in, Personal growth and Relationship. Each section has a few big goals, each
+// spanning one month or a run of months. Clicking a goal opens it below the board: its
+// areas open into sub-areas and checklists, and an item with a note opens to show it.
+// Opening an area at the last level (or a goal with no areas) draws its dated steps on a
+// line across the bottom of the board, under the months they fall in; a red line marks today.
+// A goal: {id, year, section?, title, sub?, from, to, items?, areas?: [{id, title, sub?, items, children?}]}
+// An item: {id, text, when?, note?, done?}. Saved on this device only for now (not synced);
+// the backup box copies and imports JSON.
 const GOALS_KEY = 'pomegranate-goals';
 const GOAL_LIMIT = 3;   // goals a month should hold at most
+const TL_SECTIONS = [
+  { id: 'lock', name: 'Locking in' },
+  { id: 'growth', name: 'Personal growth' },
+  { id: 'rel', name: 'Relationship' },
+];
 let goals = [];
 try { const g = JSON.parse(localStorage.getItem(GOALS_KEY) || '[]'); if (Array.isArray(g)) goals = g; } catch (e) {}
+let tlSection = 'lock';
+try { const s = localStorage.getItem('pomegranate-tl-section'); if (TL_SECTIONS.some(x => x.id === s)) tlSection = s; } catch (e) {}
 let goalEditing = null;   // id of the goal open in the form, or null for a new one
 let goalDraft = null;     // {from, to} prefilled by clicking a month or an empty slot
 let goalOpen = null;      // id of the goal whose detail shows under the board
+let tlLeaf = null;        // id of the last-level area whose steps the board draws
 const tlOpen = new Set(); // ids of areas and items opened, kept across re-renders
 let tlItemEdit = null;    // id of the item (or area) being edited inline
 const goalId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const tlSec = (g) => g.section || 'lock';
 
 function saveGoals() {
   try { localStorage.setItem(GOALS_KEY, JSON.stringify(goals)); } catch (e) {}
@@ -142,6 +155,101 @@ function monthSpan(g) {
   return `${MONTH_NAMES[g.from].slice(0, 3)} – ${MONTH_NAMES[g.to].slice(0, 3)}`;
 }
 
+// a goal's areas, or an area's sub-areas
+const tlKids = (n) => n.areas || n.children || [];
+// every step under a goal or area, its sub-areas included
+function tlAllItems(n) {
+  return (n.items || []).concat(...tlKids(n).map(tlAllItems));
+}
+function tlFind(n, id) {
+  for (const c of tlKids(n)) { if (c.id === id) return c; const f = tlFind(c, id); if (f) return f; }
+  return null;
+}
+
+// "Jan 17", "Early Apr", "Mid-May", "May–Jun" → a date in year y; "Weekly" → null
+const TL_MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function tlParseWhen(s, y) {
+  const m = /^(?:(early|mid|late)[\s-]+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+(\d{1,2})(?!\d))?(?![a-z])/i.exec((s || '').trim());
+  if (!m) return null;
+  const day = m[3] ? Number(m[3]) : { early: 5, mid: 15, late: 25 }[(m[1] || 'mid').toLowerCase()];
+  return { date: new Date(y, TL_MON.indexOf(m[2].toLowerCase()), day), exact: !!m[3], word: m[3] ? '' : (m[1] || 'mid').toLowerCase() };
+}
+
+// where a date sits across the board's twelve equal month columns, 0 to 1
+function tlYearFrac(d) {
+  const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  return (d.getMonth() + (d.getDate() - 1 + d.getHours() / 24) / dim) / 12;
+}
+
+// " · 3/8" when a goal has checklist items
+function goalProgress(g) {
+  const items = tlAllItems(g);
+  return items.length ? ` · ${items.filter(i => i.done).length}/${items.length}` : '';
+}
+
+// the next dated step from today in a section, for its box on the right
+function tlNext(list, y) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  let best = null;
+  list.forEach(g => tlAllItems(g).forEach(it => {
+    if (it.done) return;
+    const p = tlParseWhen(it.when, g.year);
+    if (p && p.date >= today && (!best || p.date < best.d)) best = { d: p.date, it };
+  }));
+  return best;
+}
+
+// the dated steps of one area as dots on a line along the bottom of the board; labels go
+// under the line, and over it when they would run into the one before
+function tlStrip(g, n) {
+  const strip = el('div', 'tl-strip');
+  strip.style.gridColumn = '1 / -1';
+  if (!n) {
+    strip.append(el('p', 'tl-hint', goalOpen ? 'Open an area below to see its dates here.' : 'Open a goal to see its dates here.'));
+    return strip;
+  }
+  const byDay = new Map();
+  tlAllItems(n).forEach(it => {
+    const p = tlParseWhen(it.when, g.year);
+    if (!p) return;
+    const k = p.date.getTime();
+    if (!byDay.has(k)) byDay.set(k, { p, items: [] });
+    byDay.get(k).items.push(it);
+  });
+  const pts = [...byDay.values()].map(x => ({ ...x, f: tlYearFrac(x.p.date) })).sort((a, b) => a.f - b.f);
+  if (!pts.length) { strip.append(el('p', 'tl-hint', `${n.title} has no dated steps yet. Give a step a date like “Mar 14”.`)); return strip; }
+  const pct = f => `${(f * 100).toFixed(3)}%`;
+  const axis = el('div', 'tl-axis');
+  axis.style.left = pct(pts[0].f);
+  axis.style.width = pct(pts[pts.length - 1].f - pts[0].f);
+  strip.append(axis);
+  const GAP = 0.03;
+  let lastBelow = -1, lastAbove = -1;
+  pts.forEach(({ p, items, f }) => {
+    let side;
+    if (f - lastBelow >= GAP) side = 'below';
+    else if (f - lastAbove >= GAP) side = 'above';
+    else side = lastAbove < lastBelow ? 'above' : 'below';
+    if (side === 'below') lastBelow = f; else lastAbove = f;
+    const done = items.every(i => i.done);
+    const label = `${MONTH_NAMES[p.date.getMonth()].slice(0, 3)} ${p.exact ? p.date.getDate() : '(' + p.word + ')'}`;
+    const b = el('button', `tl-pt ${side}` + (done ? ' done' : '') + (p.exact ? '' : ' approx'));
+    b.type = 'button';
+    b.style.left = pct(f);
+    b.title = `${label}: ${items.map(i => i.text).join(' · ')}`;
+    b.setAttribute('aria-label', b.title + (done ? ' (done)' : ''));
+    b.append(el('span', null, p.exact ? String(p.date.getDate()) : p.word));
+    b.addEventListener('click', () => {
+      items.forEach(i => tlOpen.add(i.id));
+      tlOpen.add(n.id);
+      renderTimeline();
+      $('calTimeline').querySelector(`[data-item="${CSS.escape(items[0].id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    strip.append(b);
+  });
+  return strip;
+}
+
 function renderTimeline() {
   const y = calMonth.getFullYear();
   const now = new Date();
@@ -149,11 +257,11 @@ function renderTimeline() {
   $('calTitle').textContent = String(y);
   const box = $('calTimeline');
   box.textContent = '';
-  const mine = goals.filter(g => g.year === y).sort((a, b) => a.from - b.from || a.to - b.to);
+  const inYear = goals.filter(g => g.year === y);
+  const mine = inYear.filter(g => tlSec(g) === tlSection).sort((a, b) => a.from - b.from || a.to - b.to);
 
-  box.append(el('p', 'tl-intro', `Plan ${y}: one to three big goals at a time, each for a month or a few months.`));
-
-  const scroller = el('div', 'tl-scroll');
+  const layout = el('div', 'tl-layout');
+  const main = el('div', 'tl-main');
   const board = el('div', 'tl-board');
   // month headers, plus a faint column behind the bars
   for (let m = 0; m < 12; m++) {
@@ -177,15 +285,15 @@ function renderTimeline() {
       bar.dataset.tone = String(i % 3);
       bar.append(el('b', null, g.title));
       if (g.sub) bar.append(el('i', null, g.sub));
-      bar.append(el('span', null, monthSpan(g) + goalProgress(g)));
+      const meta = (g.from === g.to ? '' : monthSpan(g)) + goalProgress(g);
+      if (meta) bar.append(el('span', null, meta.replace(/^ · /, '')));
       bar.setAttribute('aria-label', `${g.title}, ${monthSpan(g)}. ${g.id === goalOpen ? 'Close' : 'Open'}`);
       bar.setAttribute('aria-expanded', String(g.id === goalOpen));
       bar.title = g.title;
       bar.addEventListener('click', () => {
         goalOpen = goalOpen === g.id ? null : g.id;
-        goalEditing = null; goalDraft = null; tlItemEdit = null;
+        goalEditing = null; goalDraft = null; tlItemEdit = null; tlLeaf = null;
         renderTimeline();
-        if (goalOpen) $('calTimeline').querySelector('.tl-detail')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
       board.append(bar);
     });
@@ -199,24 +307,59 @@ function renderTimeline() {
       board.append(slot);
     });
   }
-  scroller.append(board);
-  box.append(scroller);
+
+  // the one timeline: the open last-level area, or the open goal when it has no areas
+  const open = mine.find(g => g.id === goalOpen);
+  let src = null;
+  if (open) {
+    const leaf = tlLeaf && tlFind(open, tlLeaf);
+    if (leaf && !tlKids(leaf).length) src = leaf;
+    else if (!tlKids(open).length) src = open;
+  }
+  if (mine.length) board.append(tlStrip(open, src));
+
+  if (curM >= 0) {
+    const t = el('div', 'tl-today');
+    t.style.left = `${(tlYearFrac(now) * 100).toFixed(3)}%`;
+    t.title = 'Today';
+    board.append(t);
+  }
+  main.append(board);
+
+  // the three sections, one box each
+  const side = el('div', 'tl-side');
+  side.setAttribute('role', 'group');
+  side.setAttribute('aria-label', 'Timeline section');
+  TL_SECTIONS.forEach(s => {
+    const list = inYear.filter(g => tlSec(g) === s.id);
+    const b = el('button', 'tl-sec');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(s.id === tlSection));
+    const items = list.flatMap(tlAllItems);
+    const head = el('div', 'tl-sec-head');
+    head.append(el('b', null, s.name), el('span', 'tl-count', items.length ? `${items.filter(i => i.done).length}/${items.length}` : ''));
+    const nx = tlNext(list, y);
+    b.append(head, el('span', 'tl-sec-next', nx ? `Next: ${nx.it.when} · ${nx.it.text}` : list.length ? `${list.length} goal${list.length > 1 ? 's' : ''}` : 'Nothing planned yet'));
+    b.addEventListener('click', () => {
+      if (tlSection === s.id) return;
+      tlSection = s.id;
+      try { localStorage.setItem('pomegranate-tl-section', s.id); } catch (e) {}
+      goalOpen = null; goalEditing = null; goalDraft = null; tlItemEdit = null; tlLeaf = null;
+      renderTimeline();
+    });
+    side.append(b);
+  });
+  layout.append(main, side);
+  box.append(layout);
 
   // months holding more than three goals
   const busy = [];
   for (let m = 0; m < 12; m++) if (mine.filter(g => g.from <= m && m <= g.to).length > GOAL_LIMIT) busy.push(MONTH_NAMES[m]);
   if (busy.length) box.append(el('p', 'tl-warn', `${busy.join(', ')} ${busy.length > 1 ? 'have' : 'has'} more than ${GOAL_LIMIT} goals. Fewer goals are easier to keep.`));
 
-  const open = mine.find(g => g.id === goalOpen);
   if (open && goalEditing !== open.id) box.append(goalDetail(open));
   box.append(goalForm(y));
   box.append(goalBackup());
-}
-
-// " · 3/8" when a goal has checklist items
-function goalProgress(g) {
-  const items = (g.areas || []).flatMap(tlAllItems);
-  return items.length ? ` · ${items.filter(i => i.done).length}/${items.length}` : '';
 }
 
 // a small inline form: fields [{key, label, value, wide}], buttons Save / Cancel / (Delete)
@@ -279,98 +422,9 @@ function tlRemove(list, x, what) {
   toast(`${what} deleted`, 'Undo', () => { list.splice(i, 0, x); saveGoals(); renderTimeline(); });
 }
 
-// every step under an area, its sub-areas included
-function tlAllItems(n) {
-  return (n.items || []).concat(...(n.children || []).map(tlAllItems));
-}
-
-// "Jan 17", "Early Apr", "Mid-May", "May–Jun" → a date in year y; "Weekly" → null
-const TL_MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-function tlParseWhen(s, y) {
-  const m = /^(?:(early|mid|late)[\s-]+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+(\d{1,2})(?!\d))?(?![a-z])/i.exec((s || '').trim());
-  if (!m) return null;
-  const day = m[3] ? Number(m[3]) : { early: 5, mid: 15, late: 25 }[(m[1] || 'mid').toLowerCase()];
-  return { date: new Date(y, TL_MON.indexOf(m[2].toLowerCase()), day), exact: !!m[3] };
-}
-
-// the dated steps of one area drawn on a line across the goal's months
-function tlTimeline(g, items) {
-  const start = new Date(g.year, g.from, 1), end = new Date(g.year, g.to + 1, 1);
-  const pts = items.map(it => ({ it, p: tlParseWhen(it.when, g.year) }))
-    .filter(x => x.p && x.p.date >= start && x.p.date < end)
-    .map(x => ({ ...x, f: (x.p.date - start) / (end - start) }))
-    .sort((a, b) => a.f - b.f);
-  if (!pts.length) return null;
-  const pct = f => `${(f * 100).toFixed(2)}%`;
-  const scroll = el('div', 'tl-scroll');
-  const box = el('div', 'tl-line');
-  for (let m = g.from; m <= g.to; m++) {
-    const f = (new Date(g.year, m, 1) - start) / (end - start);
-    const col = el('div', 'tl-lmonth', MONTH_NAMES[m].slice(0, 3));
-    col.style.left = pct(f);
-    box.append(col);
-  }
-  const now = new Date();
-  if (now >= start && now < end) {
-    const t = el('div', 'tl-lnow');
-    t.style.left = pct((now - start) / (end - start));
-    t.title = 'Today';
-    box.append(t);
-  }
-  const axis = el('div', 'tl-laxis');
-  axis.style.left = pct(pts[0].f);
-  axis.style.width = pct(pts[pts.length - 1].f - pts[0].f);
-  box.append(axis);
-  // labels take the first of three rows where they don't run into the one before
-  const lastInLane = [-1, -1, -1];
-  pts.forEach(({ it, p, f }) => {
-    let lane = lastInLane.findIndex(x => f - x > 0.11);
-    if (lane < 0) lane = lastInLane.indexOf(Math.min(...lastInLane));
-    lastInLane[lane] = f;
-    const b = el('button', 'tl-pt' + (it.done ? ' done' : '') + (p.exact ? '' : ' approx'));
-    b.type = 'button';
-    b.style.left = pct(f);
-    b.dataset.lane = String(lane);
-    b.title = it.text;
-    b.setAttribute('aria-label', `${it.when}: ${it.text}${it.done ? ' (done)' : ''}`);
-    b.append(el('i'), el('span', null, it.when));
-    b.addEventListener('click', () => {
-      tlOpen.add(it.id);
-      renderTimeline();
-      $('calTimeline').querySelector(`[data-item="${CSS.escape(it.id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    });
-    box.append(b);
-  });
-  box.style.setProperty('--lanes', String(lastInLane.filter(x => x >= 0).length));
-  scroll.append(box);
-  return scroll;
-}
-
-// one area (or sub-area): a row that opens into its sub-areas, then its steps
-function tlNode(g, n, list) {
+// the checklist of a goal or an area
+function tlSteps(n) {
   n.items = n.items || [];
-  const d = el('details', 'tl-area');
-  d.open = tlOpen.has(n.id);
-  d.addEventListener('toggle', () => { d.open ? tlOpen.add(n.id) : tlOpen.delete(n.id); });
-  const sum = el('summary');
-  const st = el('div', 'tl-atext');
-  st.append(el('b', null, n.title));
-  if (n.sub) st.append(el('span', null, n.sub));
-  const all = tlAllItems(n);
-  sum.append(st, el('span', 'tl-count', all.length ? `${all.filter(i => i.done).length}/${all.length}` : ''));
-  d.append(sum);
-
-  const body = el('div', 'tl-abody');
-  if (tlItemEdit === n.id) {
-    body.append(tlInline([
-      { key: 'title', label: 'Name', value: n.title },
-      { key: 'sub', label: 'One-line goal (optional)', value: n.sub, wide: true },
-    ], v => { n.title = v.title; n.sub = v.sub || undefined; }, () => tlRemove(list, n, 'Area')));
-  }
-  (n.children || []).forEach(c => body.append(tlNode(g, c, n.children)));
-  // the last level: its dated steps as a timeline
-  if (!(n.children || []).length) { const line = tlTimeline(g, n.items); if (line) body.append(line); }
-
   const ul = el('ul', 'tl-items');
   n.items.forEach(it => {
     const li = el('li', 'tl-item' + (it.done ? ' done' : ''));
@@ -404,32 +458,67 @@ function tlNode(g, n, list) {
     if (it.note && tlOpen.has(it.id)) li.append(el('p', 'tl-note', it.note));
     ul.append(li);
   });
-  if (n.items.length) body.append(ul);
+  return n.items.length ? ul : null;
+}
 
+// "Add step" / "Add area" under a goal or an area; kids is the list a new area goes in
+function tlAddForm(n, kidsKey, areaLabel, editId) {
   const add = el('form', 'tl-add');
   add.autocomplete = 'off';
   const ai = el('input');
-  ai.placeholder = 'Add a step or a sub-area';
+  ai.placeholder = `Add a step or ${areaLabel.toLowerCase()}`;
   ai.setAttribute('aria-label', `Add to ${n.title}`);
   ai.dataset.node = n.id;
   const ab = el('button', 'small', 'Add step'); ab.type = 'submit'; ab.value = 'step';
-  const as = el('button', 'small', 'Add sub-area'); as.type = 'submit'; as.value = 'sub';
+  const as = el('button', 'small', `Add ${areaLabel.toLowerCase()}`); as.type = 'submit'; as.value = 'sub';
   add.append(ai, ab, as);
-  if (tlItemEdit !== n.id) add.append(tlEditBtn('Edit', n.id));
+  if (editId && tlItemEdit !== editId) add.append(tlEditBtn('Edit', editId));
   add.addEventListener('submit', e => {
     e.preventDefault();
     const t = ai.value.trim();
     if (!t) { ai.focus(); return; }
     if (e.submitter && e.submitter.value === 'sub') {
       const c = { id: goalId('a'), title: t, items: [] };
-      (n.children = n.children || []).push(c);
+      (n[kidsKey] = n[kidsKey] || []).push(c);
       tlOpen.add(c.id);
-    } else n.items.push({ id: goalId('i'), text: t });
+      tlLeaf = c.id;
+    } else (n.items = n.items || []).push({ id: goalId('i'), text: t });
     saveGoals();
     renderTimeline();
     $('calTimeline').querySelector(`input[data-node="${CSS.escape(n.id)}"]`)?.focus();
   });
-  body.append(add);
+  return add;
+}
+
+// one area (or sub-area): a row that opens into its sub-areas, then its steps
+function tlNode(g, n, list) {
+  const leaf = !tlKids(n).length;
+  const d = el('details', 'tl-area' + (leaf && tlLeaf === n.id ? ' on' : ''));
+  d.open = tlOpen.has(n.id);
+  d.addEventListener('toggle', () => {
+    if (d.open) tlOpen.add(n.id); else tlOpen.delete(n.id);
+    // opening a last-level area puts its dates on the board
+    if (d.open && leaf && tlLeaf !== n.id) { tlLeaf = n.id; renderTimeline(); }
+  });
+  const sum = el('summary');
+  const st = el('div', 'tl-atext');
+  st.append(el('b', null, n.title));
+  if (n.sub) st.append(el('span', null, n.sub));
+  const all = tlAllItems(n);
+  sum.append(st, el('span', 'tl-count', all.length ? `${all.filter(i => i.done).length}/${all.length}` : ''));
+  d.append(sum);
+
+  const body = el('div', 'tl-abody');
+  if (tlItemEdit === n.id) {
+    body.append(tlInline([
+      { key: 'title', label: 'Name', value: n.title },
+      { key: 'sub', label: 'One-line goal (optional)', value: n.sub, wide: true },
+    ], v => { n.title = v.title; n.sub = v.sub || undefined; }, () => tlRemove(list, n, 'Area')));
+  }
+  tlKids(n).forEach(c => body.append(tlNode(g, c, n.children)));
+  const steps = tlSteps(n);
+  if (steps) body.append(steps);
+  body.append(tlAddForm(n, 'children', 'Sub-area', n.id));
   d.append(body);
   return d;
 }
@@ -446,27 +535,11 @@ function goalDetail(g) {
   head.append(ht, edit);
   wrap.append(head);
 
-  if (!g.areas.length) wrap.append(el('p', 'tl-intro', 'Split this goal into areas, like Projects, Fitness and People, then add steps to each.'));
   g.areas.forEach(a => wrap.append(tlNode(g, a, g.areas)));
-
-  const addA = el('form', 'tl-add');
-  addA.autocomplete = 'off';
-  const ni = el('input');
-  ni.placeholder = 'Add an area, e.g. Fitness';
-  ni.setAttribute('aria-label', 'Add an area');
-  const nb = el('button', 'small', 'Add area'); nb.type = 'submit';
-  addA.append(ni, nb);
-  addA.addEventListener('submit', e => {
-    e.preventDefault();
-    const t = ni.value.trim();
-    if (!t) return;
-    const a = { id: goalId('a'), title: t, items: [] };
-    g.areas.push(a);
-    tlOpen.add(a.id);
-    saveGoals();
-    renderTimeline();
-  });
-  wrap.append(addA);
+  const steps = tlSteps(g);
+  if (steps) wrap.append(steps);
+  if (!g.areas.length && !steps) wrap.append(el('p', 'tl-intro', 'Add steps with dates, or split this goal into areas (like one per project) first.'));
+  wrap.append(tlAddForm(g, 'areas', 'Area'));
   return wrap;
 }
 
@@ -500,7 +573,9 @@ function goalBackup() {
     saveGoals();
     ta.value = '';
     calMonth = new Date(ok[0].year, calMonth.getMonth(), 1);
+    if (TL_SECTIONS.some(x => x.id === ok[0].section)) tlSection = ok[0].section;
     goalOpen = ok[0].id;
+    tlLeaf = null;
     renderTimeline();
     toast(`Imported ${ok.length} goal${ok.length > 1 ? 's' : ''}`, 'Undo', () => { goals = before; saveGoals(); renderTimeline(); });
   });
@@ -582,7 +657,7 @@ function goalForm(y) {
     const a = Number(from.value), b = Math.max(a, Number(to.value));
     const s = sub.value.trim() || undefined;
     if (g) Object.assign(g, { title: t, sub: s, from: a, to: b });
-    else { const n = { id: goalId('g'), year: y, title: t, sub: s, from: a, to: b, areas: [] }; goals.push(n); goalOpen = n.id; }
+    else { const n = { id: goalId('g'), year: y, section: tlSection, title: t, sub: s, from: a, to: b, areas: [] }; goals.push(n); goalOpen = n.id; }
     saveGoals();
     goalEditing = null;
     goalDraft = null;

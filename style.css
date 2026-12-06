@@ -584,8 +584,8 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 .tl-scroll { overflow-x: auto; }
 .tl-board {
   position: relative; display: grid; grid-template-columns: repeat(12, minmax(56px, 1fr)); grid-auto-flow: row dense;
-  grid-auto-rows: minmax(52px, auto); align-content: start; row-gap: 8px; column-gap: 0; padding-bottom: 12px; min-width: 680px;
-  min-height: 260px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden;
+  grid-template-rows: 40px; grid-auto-rows: minmax(52px, auto); align-content: start; row-gap: 8px; column-gap: 0; padding-bottom: 4px; min-width: 640px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden;
 }
 /* absolutely placed grid items fill their month column top to bottom */
 .tl-col { position: absolute; top: 0; bottom: 0; left: 0; right: 0; border-left: 1px solid var(--line-2); pointer-events: none; }
@@ -667,33 +667,53 @@ button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underl
 .tl-inline .wide { flex-basis: 100%; }
 .tl-inline .tl-actions { flex-basis: 100%; }
 .tl-abody > .tl-area { background: var(--bg, var(--surface)); }
-/* the last level: dated steps on a line, with a faint line at each month */
-.tl-line {
-  --lanes: 1; position: relative; min-width: 480px; margin: 4px 0 6px;
-  height: calc(64px + var(--lanes) * 20px);
+/* three section boxes beside the board */
+.tl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 12px; align-items: stretch; }
+.tl-main { display: flex; overflow-x: auto; }
+.tl-main > .tl-board { flex: 1; }
+.tl-side { display: flex; flex-direction: column; gap: 8px; }
+.tl-sec {
+  flex: 1; height: auto; min-height: 64px; padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; gap: 3px;
+  text-align: left; font-weight: 400; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text);
 }
-.tl-lmonth {
-  position: absolute; top: 0; bottom: 0; padding-left: 6px; border-left: 1px solid var(--line-2);
-  font-size: 11.5px; font-weight: 500; color: var(--faint);
-}
-.tl-lnow { position: absolute; top: 18px; bottom: 0; border-left: 1.5px dashed var(--accent-soft); }
-.tl-laxis { position: absolute; top: 34px; height: 2px; margin-top: -1px; background: var(--accent); border-radius: 1px; }
+.tl-sec:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
+.tl-sec[aria-pressed=true] { border-color: var(--accent-soft); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+.tl-sec-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.tl-sec-head b { font-size: 14px; font-weight: 600; }
+.tl-sec-next { font-size: 12px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tl-area.on > summary { box-shadow: inset 3px 0 0 var(--accent); border-radius: 10px; }
+/* the one timeline: dated steps on a line along the bottom of the board, under their months */
+.tl-strip { position: relative; height: 76px; z-index: 1; }
+.tl-hint { margin: 0; position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: var(--faint); }
+.tl-axis { position: absolute; top: 38px; height: 2px; margin-top: -1px; background: var(--accent); border-radius: 1px; }
 .tl-pt {
-  position: absolute; top: 34px; transform: translateX(-50%); height: auto; padding: 0; border: 0; background: none;
-  display: flex; flex-direction: column; align-items: center; font-weight: 400; z-index: 1;
+  position: absolute; top: 38px; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 0; border-radius: 50%;
+  background: none; display: grid; place-items: center; font-weight: 400;
+}
+.tl-pt::before {
+  content: ''; width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box;
+  background: var(--surface); border: 2.5px solid var(--accent);
 }
 .tl-pt:hover:not(:disabled) { background: none; }
-.tl-pt i {
-  width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
-  background: var(--surface); border: 2.5px solid var(--accent); box-sizing: border-box;
+.tl-pt:hover::before { transform: scale(1.25); }
+.tl-pt.done::before { background: var(--accent); }
+.tl-pt.approx::before { border-style: dotted; }
+.tl-pt span {
+  position: absolute; left: 50%; transform: translateX(-50%); font-size: 11.5px; line-height: 1; color: var(--text-2);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.tl-pt.done i { background: var(--accent); }
-.tl-pt.approx i { border-style: dotted; }
-.tl-pt span { margin-top: 4px; font-size: 11.5px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tl-pt[data-lane="1"] span { margin-top: 24px; }
-.tl-pt[data-lane="2"] span { margin-top: 44px; }
+.tl-pt.below span { top: 22px; }
+.tl-pt.above span { bottom: 22px; }
 .tl-pt:hover span, .tl-pt:focus-visible span { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.tl-pt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.tl-pt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* today, across the whole board */
+.tl-today { position: absolute; top: 0; bottom: 0; width: 0; margin-left: -1px; border-left: 2px solid #e5484d; z-index: 2; pointer-events: none; }
+@media (max-width: 720px) {
+  .tl-layout { grid-template-columns: minmax(0, 1fr); }
+  .tl-side { order: -1; flex-direction: row; }
+  .tl-sec { min-height: 0; padding: 8px 10px; }
+  .tl-sec-next { display: none; }
+}
 .tl-backup summary { font-size: 13px; }
 .tl-backup[open] { display: flex; flex-direction: column; gap: 8px; }
 .tl-backup textarea { width: 100%; font: 12px/1.4 ui-monospace, monospace; }
