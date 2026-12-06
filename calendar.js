@@ -118,13 +118,20 @@ window.addEventListener('resize', () => { if (calView === 'year' && !$('calView'
 
 // ----------------------------------------------------------------- timeline view
 // The year from January to December with a few big goals, each spanning one month or a
-// run of months. Saved on this device only for now (not synced).
+// run of months. Clicking a goal opens it below the board: its areas (Projects, Fitness...)
+// open into checklists, and an item with a note opens once more to show it.
+// A goal: {id, year, title, sub?, from, to, areas?: [{id, title, sub?, items: [{id, text, when?, note?, done?}]}]}
+// Saved on this device only for now (not synced); the backup box copies and imports JSON.
 const GOALS_KEY = 'pomegranate-goals';
 const GOAL_LIMIT = 3;   // goals a month should hold at most
 let goals = [];
 try { const g = JSON.parse(localStorage.getItem(GOALS_KEY) || '[]'); if (Array.isArray(g)) goals = g; } catch (e) {}
 let goalEditing = null;   // id of the goal open in the form, or null for a new one
 let goalDraft = null;     // {from, to} prefilled by clicking a month or an empty slot
+let goalOpen = null;      // id of the goal whose detail shows under the board
+const tlOpen = new Set(); // ids of areas and items opened, kept across re-renders
+let tlItemEdit = null;    // id of the item (or area) being edited inline
+const goalId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 function saveGoals() {
   try { localStorage.setItem(GOALS_KEY, JSON.stringify(goals)); } catch (e) {}
@@ -164,14 +171,22 @@ function renderTimeline() {
 
   if (mine.length) {
     mine.forEach((g, i) => {
-      const bar = el('button', 'tl-bar' + (g.id === goalEditing ? ' sel' : ''));
+      const bar = el('button', 'tl-bar' + (g.id === goalEditing || g.id === goalOpen ? ' sel' : ''));
       bar.type = 'button';
       bar.style.gridColumn = `${g.from + 1} / ${g.to + 2}`;
       bar.dataset.tone = String(i % 3);
-      bar.append(el('b', null, g.title), el('span', null, monthSpan(g)));
-      bar.setAttribute('aria-label', `${g.title}, ${monthSpan(g)}. Edit`);
+      bar.append(el('b', null, g.title));
+      if (g.sub) bar.append(el('i', null, g.sub));
+      bar.append(el('span', null, monthSpan(g) + goalProgress(g)));
+      bar.setAttribute('aria-label', `${g.title}, ${monthSpan(g)}. ${g.id === goalOpen ? 'Close' : 'Open'}`);
+      bar.setAttribute('aria-expanded', String(g.id === goalOpen));
       bar.title = g.title;
-      bar.addEventListener('click', () => openGoalForm(g.id));
+      bar.addEventListener('click', () => {
+        goalOpen = goalOpen === g.id ? null : g.id;
+        goalEditing = null; goalDraft = null; tlItemEdit = null;
+        renderTimeline();
+        if (goalOpen) $('calTimeline').querySelector('.tl-detail')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
       board.append(bar);
     });
   } else {
@@ -192,7 +207,226 @@ function renderTimeline() {
   for (let m = 0; m < 12; m++) if (mine.filter(g => g.from <= m && m <= g.to).length > GOAL_LIMIT) busy.push(MONTH_NAMES[m]);
   if (busy.length) box.append(el('p', 'tl-warn', `${busy.join(', ')} ${busy.length > 1 ? 'have' : 'has'} more than ${GOAL_LIMIT} goals. Fewer goals are easier to keep.`));
 
+  const open = mine.find(g => g.id === goalOpen);
+  if (open && goalEditing !== open.id) box.append(goalDetail(open));
   box.append(goalForm(y));
+  box.append(goalBackup());
+}
+
+// " · 3/8" when a goal has checklist items
+function goalProgress(g) {
+  const items = (g.areas || []).flatMap(a => a.items || []);
+  return items.length ? ` · ${items.filter(i => i.done).length}/${items.length}` : '';
+}
+
+// a small inline form: fields [{key, label, value, wide}], buttons Save / Cancel / (Delete)
+function tlInline(fields, onSave, onDelete) {
+  const f = el('form', 'tl-inline');
+  f.autocomplete = 'off';
+  const inputs = {};
+  fields.forEach(d => {
+    const i = el(d.area ? 'textarea' : 'input');
+    i.placeholder = d.label;
+    i.setAttribute('aria-label', d.label);
+    i.value = d.value || '';
+    if (d.wide) i.className = 'wide';
+    if (d.area) i.rows = 2;
+    inputs[d.key] = i;
+    f.append(i);
+  });
+  const acts = el('div', 'tl-actions');
+  const s = el('button', 'small primary', 'Save'); s.type = 'submit';
+  const c = el('button', 'small', 'Cancel'); c.type = 'button';
+  c.addEventListener('click', () => { tlItemEdit = null; renderTimeline(); });
+  acts.append(s, c);
+  if (onDelete) {
+    const d = el('button', 'small tl-del', 'Delete'); d.type = 'button';
+    d.addEventListener('click', onDelete);
+    acts.append(d);
+  }
+  f.append(acts);
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = {};
+    for (const k in inputs) v[k] = inputs[k].value.trim();
+    if (!v[fields[0].key]) { inputs[fields[0].key].focus(); return; }
+    onSave(v);
+    tlItemEdit = null;
+    saveGoals();
+    renderTimeline();
+  });
+  return f;
+}
+
+function tlEditBtn(label, id) {
+  const b = el('button', 'small tl-edit', label);
+  b.type = 'button';
+  b.addEventListener('click', () => {
+    tlItemEdit = id;
+    renderTimeline();
+    $('calTimeline').querySelector('.tl-inline input')?.focus();
+  });
+  return b;
+}
+
+// remove x from list, with an Undo toast
+function tlRemove(list, x, what) {
+  const i = list.indexOf(x);
+  list.splice(i, 1);
+  tlItemEdit = null;
+  saveGoals();
+  renderTimeline();
+  toast(`${what} deleted`, 'Undo', () => { list.splice(i, 0, x); saveGoals(); renderTimeline(); });
+}
+
+function goalDetail(g) {
+  g.areas = g.areas || [];
+  const wrap = el('section', 'tl-detail box pad');
+  const head = el('div', 'tl-dhead');
+  const ht = el('div');
+  ht.append(el('h3', null, g.sub ? `${g.title}: ${g.sub}` : g.title), el('p', 'tl-dsub', monthSpan(g) + goalProgress(g)));
+  const edit = el('button', 'small', 'Edit goal');
+  edit.type = 'button';
+  edit.addEventListener('click', () => openGoalForm(g.id));
+  head.append(ht, edit);
+  wrap.append(head);
+
+  if (!g.areas.length) wrap.append(el('p', 'tl-intro', 'Split this goal into areas, like Projects, Fitness and People, then add steps to each.'));
+
+  g.areas.forEach(a => {
+    a.items = a.items || [];
+    const d = el('details', 'tl-area');
+    d.open = tlOpen.has(a.id);
+    d.addEventListener('toggle', () => { d.open ? tlOpen.add(a.id) : tlOpen.delete(a.id); });
+    const sum = el('summary');
+    const st = el('div', 'tl-atext');
+    st.append(el('b', null, a.title));
+    if (a.sub) st.append(el('span', null, a.sub));
+    const done = a.items.filter(i => i.done).length;
+    sum.append(st, el('span', 'tl-count', a.items.length ? `${done}/${a.items.length}` : ''));
+    d.append(sum);
+
+    const body = el('div', 'tl-abody');
+    if (tlItemEdit === a.id) {
+      body.append(tlInline([
+        { key: 'title', label: 'Area name', value: a.title },
+        { key: 'sub', label: 'One-line goal for this area', value: a.sub, wide: true },
+      ], v => { a.title = v.title; a.sub = v.sub || undefined; }, () => tlRemove(g.areas, a, 'Area')));
+    }
+    const ul = el('ul', 'tl-items');
+    a.items.forEach(it => {
+      const li = el('li', 'tl-item' + (it.done ? ' done' : ''));
+      if (tlItemEdit === it.id) {
+        li.append(tlInline([
+          { key: 'text', label: 'Step', value: it.text, wide: true },
+          { key: 'when', label: 'When (e.g. Jan 31)', value: it.when },
+          { key: 'note', label: 'Details (optional)', value: it.note, wide: true, area: true },
+        ], v => { it.text = v.text; it.when = v.when || undefined; it.note = v.note || undefined; }, () => tlRemove(a.items, it, 'Step')));
+        ul.append(li);
+        return;
+      }
+      const row = el('div', 'tl-irow');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = !!it.done;
+      cb.setAttribute('aria-label', `Done: ${it.text}`);
+      cb.addEventListener('change', () => { it.done = cb.checked; saveGoals(); renderTimeline(); });
+      row.append(cb);
+      if (it.when) row.append(el('time', null, it.when));
+      const txt = el(it.note ? 'button' : 'span', 'tl-itext', it.text);
+      if (it.note) {
+        txt.type = 'button';
+        txt.setAttribute('aria-expanded', String(tlOpen.has(it.id)));
+        txt.addEventListener('click', () => { tlOpen.has(it.id) ? tlOpen.delete(it.id) : tlOpen.add(it.id); renderTimeline(); });
+        txt.classList.add('more');
+      }
+      row.append(txt, tlEditBtn('Edit', it.id));
+      li.append(row);
+      if (it.note && tlOpen.has(it.id)) li.append(el('p', 'tl-note', it.note));
+      ul.append(li);
+    });
+    body.append(ul);
+
+    const add = el('form', 'tl-add');
+    add.autocomplete = 'off';
+    const ai = el('input');
+    ai.placeholder = 'Add a step';
+    ai.setAttribute('aria-label', `Add a step to ${a.title}`);
+    const ab = el('button', 'small', 'Add'); ab.type = 'submit';
+    add.append(ai, ab);
+    if (tlItemEdit !== a.id) add.append(tlEditBtn('Edit area', a.id));
+    add.addEventListener('submit', e => {
+      e.preventDefault();
+      const t = ai.value.trim();
+      if (!t) return;
+      a.items.push({ id: goalId('i'), text: t });
+      saveGoals();
+      renderTimeline();
+      $('calTimeline').querySelector(`[aria-label="Add a step to ${CSS.escape(a.title)}"]`)?.focus();
+    });
+    body.append(add);
+    d.append(body);
+    wrap.append(d);
+  });
+
+  const addA = el('form', 'tl-add');
+  addA.autocomplete = 'off';
+  const ni = el('input');
+  ni.placeholder = 'Add an area, e.g. Fitness';
+  ni.setAttribute('aria-label', 'Add an area');
+  const nb = el('button', 'small', 'Add area'); nb.type = 'submit';
+  addA.append(ni, nb);
+  addA.addEventListener('submit', e => {
+    e.preventDefault();
+    const t = ni.value.trim();
+    if (!t) return;
+    const a = { id: goalId('a'), title: t, items: [] };
+    g.areas.push(a);
+    tlOpen.add(a.id);
+    saveGoals();
+    renderTimeline();
+  });
+  wrap.append(addA);
+  return wrap;
+}
+
+// Copy every goal as JSON, or paste JSON to add goals (a goal with the same id is replaced)
+function goalBackup() {
+  const d = el('details', 'tl-backup');
+  d.append(el('summary', null, 'Back up or import goals'));
+  const ta = el('textarea');
+  ta.rows = 4;
+  ta.placeholder = 'Paste goals here to import them';
+  ta.setAttribute('aria-label', 'Goals as JSON');
+  const acts = el('div', 'tl-actions');
+  const cp = el('button', 'small', 'Copy all goals'); cp.type = 'button';
+  cp.addEventListener('click', () => {
+    navigator.clipboard.writeText(JSON.stringify(goals, null, 1)).then(() => toast('Goals copied'), () => toast('Copy failed'));
+  });
+  const im = el('button', 'small primary', 'Import'); im.type = 'button';
+  im.addEventListener('click', () => {
+    let list;
+    try { list = JSON.parse(ta.value); } catch (e) { toast('That isn’t valid JSON'); return; }
+    if (!Array.isArray(list)) list = [list];
+    const ok = list.filter(g => isPlainObj(g) && typeof g.title === 'string' && Number.isInteger(g.year)
+      && Number.isInteger(g.from) && Number.isInteger(g.to) && g.from >= 0 && g.to <= 11 && g.from <= g.to);
+    if (!ok.length) { toast('No goals found in that text'); return; }
+    const before = goals.slice();
+    ok.forEach(g => {
+      g.id = typeof g.id === 'string' && g.id ? g.id : goalId('g');
+      const i = goals.findIndex(x => x.id === g.id);
+      if (i >= 0) goals[i] = g; else goals.push(g);
+    });
+    saveGoals();
+    ta.value = '';
+    calMonth = new Date(ok[0].year, calMonth.getMonth(), 1);
+    goalOpen = ok[0].id;
+    renderTimeline();
+    toast(`Imported ${ok.length} goal${ok.length > 1 ? 's' : ''}`, 'Undo', () => { goals = before; saveGoals(); renderTimeline(); });
+  });
+  acts.append(im, cp);
+  d.append(ta, acts);
+  return d;
 }
 
 function openGoalForm(id, draft) {
@@ -227,7 +461,13 @@ function goalForm(y) {
   from.addEventListener('change', () => { if (Number(to.value) < Number(from.value)) to.value = from.value; });
   to.addEventListener('change', () => { if (Number(to.value) < Number(from.value)) from.value = to.value; });
   row.append(title, from, el('span', 'tl-to', 'to'), to);
-  form.append(row);
+  const sub = el('input');
+  sub.placeholder = 'Theme, optional (e.g. The grind)';
+  sub.setAttribute('aria-label', 'Theme');
+  sub.maxLength = 60;
+  sub.value = g && g.sub ? g.sub : '';
+  sub.className = 'tl-subin';
+  form.append(row, sub);
 
   const actions = el('div', 'tl-actions');
   const save = el('button', 'small primary', g ? 'Save' : 'Add goal');
@@ -247,6 +487,7 @@ function goalForm(y) {
       goals.splice(i, 1);
       saveGoals();
       goalEditing = null;
+      if (goalOpen === g.id) goalOpen = null;
       renderTimeline();
       toast('Goal deleted', 'Undo', () => { goals.splice(i, 0, g); saveGoals(); renderTimeline(); });
     });
@@ -259,8 +500,9 @@ function goalForm(y) {
     const t = title.value.trim();
     if (!t) { title.focus(); return; }
     const a = Number(from.value), b = Math.max(a, Number(to.value));
-    if (g) Object.assign(g, { title: t, from: a, to: b });
-    else goals.push({ id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), year: y, title: t, from: a, to: b });
+    const s = sub.value.trim() || undefined;
+    if (g) Object.assign(g, { title: t, sub: s, from: a, to: b });
+    else { const n = { id: goalId('g'), year: y, title: t, sub: s, from: a, to: b, areas: [] }; goals.push(n); goalOpen = n.id; }
     saveGoals();
     goalEditing = null;
     goalDraft = null;
