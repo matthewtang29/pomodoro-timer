@@ -564,12 +564,13 @@ function tlLine(n, y, dated) {
   return wrap;
 }
 
-// a goal's or an area's steps: the dated ones on a timeline, the rest as a checklist
-function tlSteps(n, y) {
+// a goal's or an area's steps: the dated ones on a timeline, the rest as a checklist;
+// asList (Personal growth, which goes month by month) keeps every step in the checklist
+function tlSteps(n, y, asList) {
   n.items = n.items || [];
   const box = el('div', 'tl-steps');
   const dated = [], plain = [];
-  n.items.forEach(it => { const p = tlParseWhen(it.when, y); if (p) dated.push({ it, p }); else plain.push(it); });
+  n.items.forEach(it => { const p = asList ? null : tlParseWhen(it.when, y); if (p) dated.push({ it, p }); else plain.push(it); });
   if (dated.length) {
     box.append(tlLine(n, y, dated));
     const sel = dated.find(d => d.it.id === tlSel);
@@ -661,7 +662,7 @@ function tlNode(g, n, list) {
     ], v => { n.title = v.title; n.sub = v.sub || undefined; }, () => tlRemove(list, n, 'Area')));
   }
   tlKids(n).forEach(c => body.append(tlNode(g, c, n.children)));
-  const steps = tlSteps(n, g.year);
+  const steps = tlSteps(n, g.year, tlSec(g) === 'growth');
   if (steps) body.append(steps);
   body.append(tlAddForm(n, 'children', 'Sub-area', n.id));
   d.append(body);
@@ -681,7 +682,7 @@ function goalDetail(g) {
   wrap.append(head);
 
   g.areas.forEach(a => wrap.append(tlNode(g, a, g.areas)));
-  const steps = tlSteps(g, g.year);
+  const steps = tlSteps(g, g.year, tlSec(g) === 'growth');
   if (steps) wrap.append(steps);
   if (!g.areas.length && !steps) wrap.append(el('p', 'tl-intro', 'Add steps with dates, or split this goal into areas (like one per project) first.'));
   wrap.append(tlAddForm(g, 'areas', 'Area'));
