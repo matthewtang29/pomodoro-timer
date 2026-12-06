@@ -6,8 +6,6 @@
 
 let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
 let calSelected = dayKey(Date.now());
-let calMode = 'both';   // what the calendar colors: 'both', 'score' (productivity) or 'mood' (journal rating)
-try { const m = localStorage.getItem('pomodoro-calmode'); if (['both', 'score', 'mood'].includes(m)) calMode = m; } catch (e) {}
 const CAL_TASKS = 3;   // task lines a cell has room for (style.css .cal-cell height)
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -24,7 +22,6 @@ try { const v = localStorage.getItem('pomodoro-calview'); if (['month', 'year', 
 function renderCalendar() {
   document.querySelectorAll('[data-calview]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.calview === calView)));
   const isMonth = calView === 'month';
-  $('calModeSeg').hidden = !isMonth;
   $('calGrid').hidden = !isMonth;
   $('calLegends').hidden = !isMonth;
   $('calDay').hidden = !isMonth;
@@ -736,9 +733,6 @@ function goalForm(y) {
 function renderCalMonth() {
   const today = dayKey(Date.now());
   $('calTitle').textContent = `${MONTH_NAMES[calMonth.getMonth()]} ${calMonth.getFullYear()}`;
-  document.querySelectorAll('[data-calmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.calmode === calMode)));
-  $('legendScore').hidden = calMode === 'mood';
-  $('legendMood').hidden = calMode === 'score';
   const grid = $('calGrid');
   grid.textContent = '';
   DOW.forEach(d => grid.append(el('div', 'cal-dow', d)));
@@ -761,10 +755,10 @@ function renderCalMonth() {
     const top = el('div', 'c-top');
     top.append(el('span', 'c-date', String(d.getDate())));
     const badges = el('span', 'c-badges');
-    const sc = calMode !== 'mood' ? dayScore(k) : null;
+    const sc = dayScore(k);
     // plain numbers only: no rating colors, icons or emojis. Every cell is the same size;
     // tasks that don't fit are counted, and clicking the day lists them all below.
-    const je = calMode !== 'score' && typeof journalEntry === 'function' ? journalEntry(k) : null;
+    const je = typeof journalEntry === 'function' ? journalEntry(k) : null;
     if (je && isRated(je)) {
       const mb = el('span', 'c-mood', ratingText(ratingLo(je), ratingHi(je)));
       mb.title = 'Day rating';
@@ -970,8 +964,3 @@ $('calToday').addEventListener('click', () => {
   renderCalendar();
 });
 
-document.querySelectorAll('[data-calmode]').forEach(b => b.addEventListener('click', () => {
-  calMode = b.dataset.calmode;
-  try { localStorage.setItem('pomodoro-calmode', calMode); } catch (e) {}
-  renderCalendar();
-}));
