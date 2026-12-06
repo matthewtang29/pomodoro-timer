@@ -199,25 +199,32 @@ function tlNext(list, y) {
   return best;
 }
 
-// the dated steps of one area as dots on a line along the bottom of the board; labels go
-// under the line, and over it when they would run into the one before
-function tlStrip(g, n) {
+// where an item sits: its goal and the ids of the areas above it
+function tlLocate(itemId) {
+  const walk = (n, path) => {
+    if ((n.items || []).some(i => i.id === itemId)) return path;
+    for (const c of tlKids(n)) { const r = walk(c, path.concat(c.id)); if (r) return r; }
+    return null;
+  };
+  for (const g of goals) { const path = walk(g, []); if (path) return { g, path }; }
+  return null;
+}
+
+// dated steps as dots on a line along the bottom of the board, under their months; labels
+// go under the line, and over it when they would run into the one before
+function tlStrip(y, items, hint) {
   const strip = el('div', 'tl-strip');
   strip.style.gridColumn = '1 / -1';
-  if (!n) {
-    strip.append(el('p', 'tl-hint', goalOpen ? 'Open an area below to see its dates here.' : 'Open a goal to see its dates here.'));
-    return strip;
-  }
   const byDay = new Map();
-  tlAllItems(n).forEach(it => {
-    const p = tlParseWhen(it.when, g.year);
+  items.forEach(it => {
+    const p = tlParseWhen(it.when, y);
     if (!p) return;
     const k = p.date.getTime();
     if (!byDay.has(k)) byDay.set(k, { p, items: [] });
     byDay.get(k).items.push(it);
   });
   const pts = [...byDay.values()].map(x => ({ ...x, f: tlYearFrac(x.p.date) })).sort((a, b) => a.f - b.f);
-  if (!pts.length) { strip.append(el('p', 'tl-hint', `${n.title} has no dated steps yet. Give a step a date like “Mar 14”.`)); return strip; }
+  if (!pts.length) { strip.append(el('p', 'tl-hint', hint)); return strip; }
   const pct = f => `${(f * 100).toFixed(3)}%`;
   const axis = el('div', 'tl-axis');
   axis.style.left = pct(pts[0].f);
@@ -233,15 +240,16 @@ function tlStrip(g, n) {
     if (side === 'below') lastBelow = f; else lastAbove = f;
     const done = items.every(i => i.done);
     const label = `${MONTH_NAMES[p.date.getMonth()].slice(0, 3)} ${p.exact ? p.date.getDate() : '(' + p.word + ')'}`;
-    const b = el('button', `tl-pt ${side}` + (done ? ' done' : '') + (p.exact ? '' : ' approx'));
+    const b = el('button', `tl-pt ${side}` + (done ? ' done' : '') + (p.exact ? '' : ' approx') + (items.some(i => i.star) ? ' star' : ''));
     b.type = 'button';
     b.style.left = pct(f);
     b.title = `${label}: ${items.map(i => i.text).join(' · ')}`;
     b.setAttribute('aria-label', b.title + (done ? ' (done)' : ''));
     b.append(el('span', null, p.exact ? String(p.date.getDate()) : p.word));
     b.addEventListener('click', () => {
+      const at = tlLocate(items[0].id);
+      if (at) { goalOpen = at.g.id; at.path.forEach(id => tlOpen.add(id)); }
       items.forEach(i => tlOpen.add(i.id));
-      tlOpen.add(n.id);
       renderTimeline();
       $('calTimeline').querySelector(`[data-item="${CSS.escape(items[0].id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
@@ -282,7 +290,6 @@ function renderTimeline() {
       const bar = el('button', 'tl-bar' + (g.id === goalEditing || g.id === goalOpen ? ' sel' : ''));
       bar.type = 'button';
       bar.style.gridColumn = `${g.from + 1} / ${g.to + 2}`;
-      bar.dataset.tone = String(i % 3);
       bar.append(el('b', null, g.title));
       if (g.sub) bar.append(el('i', null, g.sub));
       const meta = (g.from === g.to ? '' : monthSpan(g)) + goalProgress(g);
@@ -308,22 +315,27 @@ function renderTimeline() {
     });
   }
 
-  // the one timeline: the open last-level area, or the open goal when it has no areas
+  // the one timeline: the open project when its timeline is on, otherwise the key dates
+  // (starred steps) of the open goal, or of the whole section when no goal is open
   const open = mine.find(g => g.id === goalOpen);
-  let src = null;
+  let items = null, hint;
   if (open) {
     const leaf = tlLeaf && tlFind(open, tlLeaf);
-    if (leaf && !tlKids(leaf).length) src = leaf;
-    else if (!tlKids(open).length) src = open;
+    const src = leaf && !tlKids(leaf).length ? leaf : !tlKids(open).length ? open : null;
+    if (src && src.line !== false) { items = tlAllItems(src); hint = `${src.title} has no dated steps yet. Give a step a date like “Mar 14”.`; }
+    else { items = tlAllItems(open).filter(i => i.star); hint = 'No key dates in this goal. Star a step to pin it here.'; }
+  } else {
+    items = mine.flatMap(tlAllItems).filter(i => i.star);
+    hint = mine.length ? 'Star a step to make it a key date. Key dates show here.' : '';
   }
-  if (mine.length) board.append(tlStrip(open, src));
+  if (mine.length) board.append(tlStrip(y, items, hint));
 
-  if (curM >= 0) {
-    const t = el('div', 'tl-today');
-    t.style.left = `${(tlYearFrac(now) * 100).toFixed(3)}%`;
-    t.title = 'Today';
-    board.append(t);
-  }
+  // today: a red line through the board; pinned to an edge with the date when this year isn't now
+  const ty = now.getFullYear();
+  const t = el('div', 'tl-today' + (y > ty ? ' before' : y < ty ? ' after' : ''));
+  t.style.left = y === ty ? `${(tlYearFrac(now) * 100).toFixed(3)}%` : y > ty ? '0%' : '100%';
+  t.append(el('span', null, y === ty ? 'Today' : `Today: ${MONTH_NAMES[now.getMonth()].slice(0, 3)} ${now.getDate()}, ${ty}`));
+  board.append(t);
   main.append(board);
 
   // the three sections, one box each
@@ -453,7 +465,13 @@ function tlSteps(n) {
       txt.addEventListener('click', () => { tlOpen.has(it.id) ? tlOpen.delete(it.id) : tlOpen.add(it.id); renderTimeline(); });
       txt.classList.add('more');
     }
-    row.append(txt, tlEditBtn('Edit', it.id));
+    const star = el('button', 'tl-star', it.star ? '★' : '☆');
+    star.type = 'button';
+    star.setAttribute('aria-pressed', String(!!it.star));
+    star.setAttribute('aria-label', it.star ? `Unstar ${it.text}` : `Star ${it.text} as a key date`);
+    star.title = it.star ? 'Key date (click to unstar)' : 'Star as a key date';
+    star.addEventListener('click', () => { it.star = !it.star || undefined; saveGoals(); renderTimeline(); });
+    row.append(txt, star, tlEditBtn('Edit', it.id));
     li.append(row);
     if (it.note && tlOpen.has(it.id)) li.append(el('p', 'tl-note', it.note));
     ul.append(li);
@@ -472,6 +490,21 @@ function tlAddForm(n, kidsKey, areaLabel, editId) {
   const ab = el('button', 'small', 'Add step'); ab.type = 'submit'; ab.value = 'step';
   const as = el('button', 'small', `Add ${areaLabel.toLowerCase()}`); as.type = 'submit'; as.value = 'sub';
   add.append(ai, ab, as);
+  // the last level can turn its timeline on the board off (then the board shows key dates)
+  if (!tlKids(n).length && tlAllItems(n).some(i => tlParseWhen(i.when, 2000))) {
+    const on = n.line !== false;
+    const lt = el('button', 'small tl-linebtn', on ? 'Timeline: on' : 'Timeline: off');
+    lt.type = 'button';
+    lt.setAttribute('aria-pressed', String(on));
+    lt.title = on ? 'Stop drawing these dates on the board' : 'Draw these dates on the board';
+    lt.addEventListener('click', () => {
+      if (on) n.line = false; else delete n.line;
+      tlLeaf = n.id;
+      saveGoals();
+      renderTimeline();
+    });
+    add.append(lt);
+  }
   if (editId && tlItemEdit !== editId) add.append(tlEditBtn('Edit', editId));
   add.addEventListener('submit', e => {
     e.preventDefault();
