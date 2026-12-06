@@ -227,6 +227,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .content { flex: 1; min-width: 0; padding: 44px 48px 64px; }
 .view { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
 .view.wide { max-width: 940px; gap: 20px; }
+#calView.tl-wide { max-width: 1360px; }
 #tasksView { gap: 32px; }
 #analyticsView { max-width: 780px; }
 .banner { max-width: 780px; margin: 0 auto 20px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--peach); border-radius: 10px; font-size: 13px; color: var(--text-2); }
@@ -579,7 +580,7 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 @media (max-width: 420px) { .cal-year { grid-template-columns: minmax(0, 1fr); } }
 
 /* timeline view: goals for the year as bars across twelve month columns */
-.tl { display: flex; flex-direction: column; gap: 16px; }
+.tl { display: flex; flex-direction: column; gap: 16px; container: tl / inline-size; }
 .tl-intro { margin: 0; font-size: 14px; color: var(--muted); }
 .tl-scroll { overflow-x: auto; }
 .tl-board {
@@ -668,7 +669,7 @@ button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underl
 .tl-sec-next { font-size: 12px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* goal bars: name at the top, its dates as dots along the bottom, each under its month */
 .tl-bar {
-  position: relative; margin: 0 3px; z-index: 1; min-width: 0; container-type: inline-size;
+  position: relative; margin: 0 3px; z-index: 1; min-width: 0; container: tlbar / inline-size;
   display: flex; flex-direction: column; padding: 10px 10px 8px; border-radius: 10px;
   background: color-mix(in srgb, var(--accent) 13%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
 }
@@ -682,7 +683,7 @@ button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underl
 .tl-btext b { font-size: 13.5px; font-weight: 600; line-height: 1.3; color: var(--text); }
 .tl-btext i { font-style: normal; font-size: 12.5px; color: var(--text-2); }
 .tl-btext span { margin-top: 2px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-@container (max-width: 70px) { .tl-btext b, .tl-btext i { display: none; } .tl-btext span { margin: 0; } }
+@container tlbar (max-width: 70px) { .tl-btext b, .tl-btext i { display: none; } .tl-btext span { margin: 0; } }
 .tl-track { position: relative; height: 40px; margin-top: auto; }
 .tl-axis { position: absolute; top: 20px; height: 2px; margin-top: -1px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 60%, transparent); }
 .tl-pt {
@@ -722,15 +723,38 @@ button.tl-itext:hover:not(:disabled) { background: none; text-decoration: underl
 .tl-today span { position: absolute; bottom: 5px; left: 6px; font-size: 11.5px; font-weight: 600; color: #e5484d; white-space: nowrap; }
 .tl-today.after span { left: auto; right: 6px; }
 .tl-linebtn[aria-pressed=false] { color: var(--muted); }
+.tl-mshort { display: none; }
 /* too narrow for the boxes beside the board: they go in a row above it */
-@media (max-width: 1180px) {
+@container tl (max-width: 900px) {
   .tl-layout { grid-template-columns: minmax(0, 1fr); }
   .tl-side { order: -1; flex-direction: row; }
-  .tl-sec { min-width: 0; min-height: 0; }
+  .tl-sec { min-width: 0; min-height: 0; flex: 1 1 0; }
 }
-@media (max-width: 720px) {
-  .tl-sec { padding: 8px 10px; }
+/* phones: short section boxes, one-letter months */
+@container tl (max-width: 560px) {
+  .tl-side { gap: 6px; }
+  .tl-sec { padding: 8px 10px; border-radius: 10px; gap: 1px; }
+  .tl-sec-head { flex-direction: column; align-items: flex-start; gap: 0; }
+  .tl-sec-head b { font-size: 13px; line-height: 1.25; }
+  .tl-sec-head .tl-count { font-size: 12px; }
   .tl-sec-next { display: none; }
+  .tl-mlong { display: none; }
+  .tl-mshort { display: inline; }
+  .tl-board { grid-template-rows: 30px; }
+  .tl-bar { margin: 0 2px; padding: 8px 8px 6px; }
+  /* too small for day numbers under the dots: tap a dot to open its step */
+  .tl-pt span { display: none; }
+  .tl-track { height: 26px; }
+  .tl-axis, .tl-pt { top: 13px; }
+  /* steps: the date sits over the text so the text gets the width */
+  .tl-abody { padding: 0 10px 10px; }
+  .tl-irow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; column-gap: 8px; align-items: center; }
+  .tl-irow input[type=checkbox] { grid-column: 1; grid-row: 1 / 3; align-self: start; margin-top: 2px; }
+  .tl-irow time { grid-column: 2; grid-row: 1; min-width: 0; font-size: 12px; padding: 0; }
+  .tl-irow .tl-itext { grid-column: 2; grid-row: 2; }
+  .tl-irow .tl-star { grid-column: 3; grid-row: 1 / 3; }
+  .tl-irow .tl-edit { grid-column: 4; grid-row: 1 / 3; height: 28px; padding: 0 8px; font-size: 12px; }
+  .tl-note { margin-left: 26px; }
 }
 .tl-backup summary { font-size: 13px; }
 .tl-backup[open] { display: flex; flex-direction: column; gap: 8px; }

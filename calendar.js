@@ -30,6 +30,7 @@ function renderCalendar() {
   $('calDay').hidden = !isMonth;
   $('calYear').hidden = calView !== 'year';
   $('calTimeline').hidden = calView !== 'timeline';
+  $('calView').classList.toggle('tl-wide', calView === 'timeline');   // the timeline uses a maximized window's width
   const unit = isMonth ? 'month' : 'year';
   $('calPrev').setAttribute('aria-label', `Previous ${unit}`);
   $('calNext').setAttribute('aria-label', `Next ${unit}`);
@@ -307,7 +308,8 @@ function renderTimeline() {
     const col = el('div', 'tl-col' + (m === curM ? ' cur' : ''));
     col.style.gridColumn = String(m + 1);
     board.append(col);
-    const h = el('button', 'tl-month' + (m === curM ? ' cur' : ''), MONTH_NAMES[m].slice(0, 3));
+    const h = el('button', 'tl-month' + (m === curM ? ' cur' : ''));
+    h.append(el('span', 'tl-mlong', MONTH_NAMES[m].slice(0, 3)), el('span', 'tl-mshort', MONTH_NAMES[m][0]));   // J F M... on a phone
     h.type = 'button';
     h.style.gridColumn = String(m + 1);
     h.title = `Add a goal for ${MONTH_NAMES[m]}`;
@@ -550,10 +552,19 @@ function tlNode(g, n, list) {
   const leaf = !tlKids(n).length;
   const d = el('details', 'tl-area' + (leaf && tlLeaf === n.id ? ' on' : ''));
   d.open = tlOpen.has(n.id);
+  // a details element built open fires one 'toggle' of its own; only the person's clicks count
+  // (reacting to that one made two open projects swap the board back and forth forever)
+  let built = d.open;
   d.addEventListener('toggle', () => {
+    if (built !== null) { const b = built; built = null; if (d.open === b) return; }
     if (d.open) tlOpen.add(n.id); else tlOpen.delete(n.id);
-    // opening a last-level area puts its dates on the board
-    if (d.open && leaf && tlLeaf !== n.id) { tlLeaf = n.id; renderTimeline(); }
+    // opening a last-level area puts its dates on the board and closes the other
+    // last-level areas beside it, so it's clear which one the board shows
+    if (d.open && leaf) {
+      list.forEach(x => { if (x !== n && !tlKids(x).length) tlOpen.delete(x.id); });
+      tlLeaf = n.id;
+      renderTimeline();
+    }
   });
   const sum = el('summary');
   const st = el('div', 'tl-atext');
