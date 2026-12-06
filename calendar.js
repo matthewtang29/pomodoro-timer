@@ -387,6 +387,8 @@ function renderTimeline() {
   if (open && goalEditing !== open.id) box.append(goalDetail(open));
   box.append(goalForm(y));
   box.append(goalBackup());
+  // place the project timelines now, so their cards never show unplaced for a frame
+  box.querySelectorAll('.tl-pline').forEach(w => w.layout && w.layout());
 }
 
 // a small inline form: fields [{key, label, value, wide}], buttons Save / Cancel / (Delete)
@@ -533,7 +535,9 @@ function tlLine(n, y, dated) {
   }
   wrap.append(inner);
 
-  const CARD = 172, EDGE = CARD / 2 + 8, NEXT = 100, SAME = CARD + 14;
+  // cards grow into the free space on their side of the line (up to MAXW) so they stay short;
+  // dates that are close together get pushed apart just enough for MINW-wide cards
+  const MINW = 160, MAXW = 320, GAP = 12, EDGE = MINW / 2 + 8, NEXT = 90, SAME = MINW + GAP;
   const lay = () => {
     const W = wrap.clientWidth;
     if (!W) return;
@@ -551,6 +555,19 @@ function tlLine(n, y, dated) {
       if (i > 1) x[i] = Math.max(x[i], x[i - 2] + SAME);
     }
     const width = Math.max(W, x[x.length - 1] + EDGE);
+    // each side gets the room halfway to its neighbours on the same side
+    const box = [];
+    [0, 1].forEach(side => {
+      const ids = nodes.map((_, i) => i).filter(i => i % 2 === side);
+      ids.forEach((i, k) => {
+        const L = k ? (x[ids[k - 1]] + x[i]) / 2 + GAP / 2 : 1;
+        const R = k < ids.length - 1 ? (x[i] + x[ids[k + 1]]) / 2 - GAP / 2 : width - 1;
+        const w = Math.max(MINW, Math.min(MAXW, R - L));
+        const c = Math.min(Math.max(x[i], L + w / 2), R - w / 2);
+        box[i] = { w, left: c - w / 2 - x[i] };
+      });
+    });
+    nodes.forEach((nd, i) => { nd.card.style.cssText = `width:${box[i].w}px;left:${box[i].left}px`; });
     let up = 0, down = 0;
     nodes.forEach((nd, i) => { const h = nd.card.offsetHeight; if (i % 2) down = Math.max(down, h); else up = Math.max(up, h); });
     const ly = up + 22;
@@ -559,8 +576,7 @@ function tlLine(n, y, dated) {
     line.style.cssText = `top:${ly}px;left:${x[0]}px;width:${x[x.length - 1] - x[0]}px`;
     nodes.forEach((nd, i) => {
       nd.ev.style.cssText = `left:${x[i]}px;top:${ly}px`;
-      const h = nd.card.offsetHeight;
-      nd.card.style.cssText = `width:${CARD}px;left:${-CARD / 2}px;top:${i % 2 ? 20 : -20 - h}px`;
+      nd.card.style.top = `${i % 2 ? 20 : -20 - nd.card.offsetHeight}px`;
     });
     if (today) {
       let i = 0;
@@ -569,6 +585,7 @@ function tlLine(n, y, dated) {
       today.style.cssText = `left:${x[i] + f * (x[i + 1] - x[i])}px`;
     }
   };
+  wrap.layout = lay;
   const ro = new ResizeObserver(lay);
   ro.observe(wrap);
   return wrap;
