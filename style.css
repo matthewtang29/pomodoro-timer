@@ -710,6 +710,10 @@ button.tl-itext:hover:not(:disabled) { background: none; color: var(--accent-sof
 .tl-star { flex: none; width: 28px; height: 22px; padding: 0; border: 0; background: none; font-size: 15px; line-height: 1; color: var(--faint); }
 .tl-star:hover:not(:disabled) { background: none; color: var(--text); }
 .tl-star[aria-pressed=true] { color: var(--accent-soft); }
+.tl-del { flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: none; font-size: 16px; line-height: 1; color: var(--faint); opacity: .55; }
+.tl-del:hover:not(:disabled), .tl-del:focus-visible { background: none; color: #e5484d; opacity: 1; }
+.tl-evrow .tl-del { width: 18px; height: 18px; font-size: 14px; }
+.tl-add .tl-adate { flex: 0 0 auto; width: 150px; }
 /* a project's dated steps on a line that fills the width; cards above and below */
 .tl-steps { display: flex; flex-direction: column; gap: 10px; }
 .tl-pline { overflow-x: auto; padding: 4px 0; }
@@ -796,12 +800,13 @@ button.tl-itext:hover:not(:disabled) { background: none; color: var(--accent-sof
   .tl-axis, .tl-pt { top: 13px; }
   /* steps: the date sits over the text so the text gets the width */
   .tl-abody { padding: 0 10px 10px; }
-  .tl-irow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; column-gap: 8px; align-items: center; }
+  .tl-irow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto auto; column-gap: 8px; align-items: center; }
   .tl-irow input[type=checkbox] { grid-column: 1; grid-row: 1 / 3; align-self: start; margin-top: 2px; }
   .tl-irow time { grid-column: 2; grid-row: 1; min-width: 0; font-size: 12px; padding: 0; }
   .tl-irow .tl-itext { grid-column: 2; grid-row: 2; }
   .tl-irow .tl-star { grid-column: 3; grid-row: 1 / 3; }
   .tl-irow .tl-edit { grid-column: 4; grid-row: 1 / 3; height: 28px; padding: 0 8px; font-size: 12px; }
+  .tl-irow .tl-del { grid-column: 5; grid-row: 1 / 3; }
   .tl-note { margin-left: 26px; }
 }
 .tl-backup summary { font-size: 13px; }

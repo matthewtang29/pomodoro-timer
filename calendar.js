@@ -449,6 +449,16 @@ function tlRemove(list, x, what) {
   toast(`${what} deleted`, 'Undo', () => { list.splice(i, 0, x); saveGoals(); renderTimeline(); });
 }
 
+// × on a step: delete it straight away (the toast offers Undo)
+function tlDelBtn(list, it) {
+  const b = el('button', 'tl-del', '×');
+  b.type = 'button';
+  b.title = 'Delete step';
+  b.setAttribute('aria-label', `Delete ${it.text}`);
+  b.addEventListener('click', () => { if (tlSel === it.id) tlSel = null; tlRemove(list, it, 'Step'); });
+  return b;
+}
+
 let tlSel = null;   // id of the step picked on a project's timeline (its details show under it)
 
 function tlStarBtn(it) {
@@ -506,7 +516,7 @@ function tlLine(n, y, dated) {
       if (it.note) t.classList.add('more');
       t.setAttribute('aria-expanded', String(it.id === tlSel));
       t.addEventListener('click', () => { tlSel = tlSel === it.id ? null : it.id; tlItemEdit = null; renderTimeline(); });
-      row.append(tlCheck(it), t, tlStarBtn(it));
+      row.append(tlCheck(it), t, tlStarBtn(it), tlDelBtn(n.items, it));
       card.append(row);
     });
     ev.append(card);
@@ -603,7 +613,7 @@ function tlSteps(n, y, asList) {
         txt.addEventListener('click', () => { tlOpen.has(it.id) ? tlOpen.delete(it.id) : tlOpen.add(it.id); renderTimeline(); });
         txt.classList.add('more');
       }
-      row.append(txt, tlStarBtn(it), tlEditBtn('Edit', it.id));
+      row.append(txt, tlStarBtn(it), tlEditBtn('Edit', it.id), tlDelBtn(n.items, it));
       li.append(row);
       if (it.note && tlOpen.has(it.id)) li.append(el('p', 'tl-note', it.note));
       ul.append(li);
@@ -623,7 +633,15 @@ function tlAddForm(n, kidsKey, areaLabel, editId) {
   ai.dataset.node = n.id;
   const ab = el('button', 'small', 'Add step'); ab.type = 'submit'; ab.value = 'step';
   const as = el('button', 'small', `Add ${areaLabel.toLowerCase()}`); as.type = 'submit'; as.value = 'sub';
-  add.append(ai, ab, as);
+  as.title = `A group with its own steps inside ${n.title}`;
+  // optional date: a dated step goes on the timeline, an undated one in the checklist
+  const ad = el('input', 'tl-adate');
+  ad.type = 'date';
+  ad.title = 'Date (optional): dated steps go on the timeline';
+  ad.setAttribute('aria-label', `Date for the new step in ${n.title} (optional)`);
+  const yr = n.year || calMonth.getFullYear();
+  ad.min = `${yr}-01-01`; ad.max = `${yr}-12-31`;
+  add.append(ai, ad, ab, as);
   if (editId && tlItemEdit !== editId) add.append(tlEditBtn('Edit', editId));
   add.addEventListener('submit', e => {
     e.preventDefault();
@@ -633,7 +651,12 @@ function tlAddForm(n, kidsKey, areaLabel, editId) {
       const c = { id: goalId('a'), title: t, items: [] };
       (n[kidsKey] = n[kidsKey] || []).push(c);
       tlOpen.add(c.id);
-    } else (n.items = n.items || []).push({ id: goalId('i'), text: t });
+    } else {
+      const it = { id: goalId('i'), text: t };
+      const dm = /^\d{4}-(\d{2})-(\d{2})$/.exec(ad.value);
+      if (dm) it.when = `${MONTH_NAMES[Number(dm[1]) - 1].slice(0, 3)} ${Number(dm[2])}`;
+      (n.items = n.items || []).push(it);
+    }
     saveGoals();
     renderTimeline();
     $('calTimeline').querySelector(`input[data-node="${CSS.escape(n.id)}"]`)?.focus();
