@@ -58,6 +58,7 @@ function renderCalYear() {
   const box = $('calYear');
   box.textContent = '';
   const dueDays = new Set(tasks.items.filter(t => t.due && !t.done).map(t => t.due));
+  const keyDays = tlKeyDays();
 
   for (let m = 0; m < 12; m++) {
     const mon = el('section', 'cy-month');
@@ -78,9 +79,12 @@ function renderCalYear() {
       const k = dayKey(date);
       const jx = typeof journalEntry === 'function' ? journalEntry(k) : null;
       const imp = typeof isImportant === 'function' && isImportant(jx);
-      const b = el('button', 'cy-day' + (k === today ? ' today' : '') + (imp ? ' important' : '') + (dueDays.has(k) ? ' due' : ''), String(d));
+      const key = keyDays.get(k);
+      const b = el('button', 'cy-day' + (k === today ? ' today' : '') + (imp ? ' important' : '') + (key ? ' key' : '') + (dueDays.has(k) ? ' due' : ''), String(d));
+      if (key) b.title = key.join(' · ');
       b.type = 'button';
       const label = [date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })];
+      if (key) label.push(`key date: ${key.join(', ')}`);
       if (imp) label.push('important day');
       if (dueDays.has(k)) label.push('tasks due');
       b.setAttribute('aria-label', label.join(', '));
@@ -181,6 +185,20 @@ function tlYearFrac(d) {
   return (d.getMonth() + (d.getDate() - 1 + d.getHours() / 24) / dim) / 12;
 }
 
+// key dates (starred timeline steps) by day, for the Year and Month views
+function tlKeyDays() {
+  const m = new Map();
+  goals.forEach(g => tlAllItems(g).forEach(it => {
+    if (!it.star) return;
+    const p = tlParseWhen(it.when, g.year);
+    if (!p) return;
+    const k = dayKey(p.date.getTime());
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(it.text);
+  }));
+  return m;
+}
+
 // " · 3/8" when a goal has checklist items
 function goalProgress(g) {
   const items = tlAllItems(g);
@@ -210,34 +228,36 @@ function tlLocate(itemId) {
   return null;
 }
 
-// dated steps as dots on a line along the bottom of the board, under their months; labels
-// go under the line, and over it when they would run into the one before
-function tlStrip(y, items, hint) {
-  const strip = el('div', 'tl-strip');
-  strip.style.gridColumn = '1 / -1';
+// dated steps as dots on a line along the bottom of a goal's bar, each under its month;
+// day labels go under the line, and over it when they would run into the one before
+function tlTrack(g, items) {
   const byDay = new Map();
   items.forEach(it => {
-    const p = tlParseWhen(it.when, y);
-    if (!p) return;
+    const p = tlParseWhen(it.when, g.year);
+    if (!p || p.date.getMonth() < g.from || p.date.getMonth() > g.to) return;
     const k = p.date.getTime();
     if (!byDay.has(k)) byDay.set(k, { p, items: [] });
     byDay.get(k).items.push(it);
   });
-  const pts = [...byDay.values()].map(x => ({ ...x, f: tlYearFrac(x.p.date) })).sort((a, b) => a.f - b.f);
-  if (!pts.length) { strip.append(el('p', 'tl-hint', hint)); return strip; }
+  const span = g.to - g.from + 1;
+  const pts = [...byDay.values()]
+    .map(x => ({ ...x, yf: tlYearFrac(x.p.date), f: (tlYearFrac(x.p.date) * 12 - g.from) / span }))
+    .sort((a, b) => a.f - b.f);
+  if (!pts.length) return null;
   const pct = f => `${(f * 100).toFixed(3)}%`;
+  const track = el('div', 'tl-track');
   const axis = el('div', 'tl-axis');
   axis.style.left = pct(pts[0].f);
   axis.style.width = pct(pts[pts.length - 1].f - pts[0].f);
-  strip.append(axis);
-  const GAP = 0.03;
+  track.append(axis);
+  const GAP = 0.03;   // of the year: about a label's width on a laptop
   let lastBelow = -1, lastAbove = -1;
-  pts.forEach(({ p, items, f }) => {
+  pts.forEach(({ p, items, f, yf }) => {
     let side;
-    if (f - lastBelow >= GAP) side = 'below';
-    else if (f - lastAbove >= GAP) side = 'above';
+    if (yf - lastBelow >= GAP) side = 'below';
+    else if (yf - lastAbove >= GAP) side = 'above';
     else side = lastAbove < lastBelow ? 'above' : 'below';
-    if (side === 'below') lastBelow = f; else lastAbove = f;
+    if (side === 'below') lastBelow = yf; else lastAbove = yf;
     const done = items.every(i => i.done);
     const label = `${MONTH_NAMES[p.date.getMonth()].slice(0, 3)} ${p.exact ? p.date.getDate() : '(' + p.word + ')'}`;
     const b = el('button', `tl-pt ${side}` + (done ? ' done' : '') + (p.exact ? '' : ' approx') + (items.some(i => i.star) ? ' star' : ''));
@@ -253,9 +273,20 @@ function tlStrip(y, items, hint) {
       renderTimeline();
       $('calTimeline').querySelector(`[data-item="${CSS.escape(items[0].id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
-    strip.append(b);
+    track.append(b);
   });
-  return strip;
+  return track;
+}
+
+// which steps a goal's bar draws: the open project's (when its timeline is on), the
+// goal's own steps when it has no areas, otherwise its key dates (starred steps)
+function tlBarItems(g) {
+  if (g.id === goalOpen) {
+    const leaf = tlLeaf && tlFind(g, tlLeaf);
+    const src = leaf && !tlKids(leaf).length ? leaf : !tlKids(g).length ? g : null;
+    if (src && src.line !== false) return tlAllItems(src);
+  } else if (!tlKids(g).length && g.line !== false) return tlAllItems(g);
+  return tlAllItems(g).filter(i => i.star);
 }
 
 function renderTimeline() {
@@ -286,22 +317,27 @@ function renderTimeline() {
   }
 
   if (mine.length) {
-    mine.forEach((g, i) => {
-      const bar = el('button', 'tl-bar' + (g.id === goalEditing || g.id === goalOpen ? ' sel' : ''));
-      bar.type = 'button';
+    mine.forEach(g => {
+      const bar = el('div', 'tl-bar' + (g.id === goalEditing || g.id === goalOpen ? ' sel' : ''));
       bar.style.gridColumn = `${g.from + 1} / ${g.to + 2}`;
-      bar.append(el('b', null, g.title));
-      if (g.sub) bar.append(el('i', null, g.sub));
-      const meta = (g.from === g.to ? '' : monthSpan(g)) + goalProgress(g);
-      if (meta) bar.append(el('span', null, meta.replace(/^ · /, '')));
-      bar.setAttribute('aria-label', `${g.title}, ${monthSpan(g)}. ${g.id === goalOpen ? 'Close' : 'Open'}`);
-      bar.setAttribute('aria-expanded', String(g.id === goalOpen));
-      bar.title = g.title;
-      bar.addEventListener('click', () => {
+      const hit = el('button', 'tl-hit');
+      hit.type = 'button';
+      hit.setAttribute('aria-label', `${g.title}, ${monthSpan(g)}. ${g.id === goalOpen ? 'Close' : 'Open'}`);
+      hit.setAttribute('aria-expanded', String(g.id === goalOpen));
+      hit.title = g.title;
+      hit.addEventListener('click', () => {
         goalOpen = goalOpen === g.id ? null : g.id;
         goalEditing = null; goalDraft = null; tlItemEdit = null; tlLeaf = null;
         renderTimeline();
       });
+      const txt = el('div', 'tl-btext');
+      txt.append(el('b', null, g.title));
+      if (g.sub) txt.append(el('i', null, g.sub));
+      const meta = (g.from === g.to ? '' : monthSpan(g)) + goalProgress(g);
+      if (meta) txt.append(el('span', null, meta.replace(/^ · /, '')));
+      bar.append(hit, txt);
+      const track = tlTrack(g, tlBarItems(g));
+      if (track) bar.append(track);
       board.append(bar);
     });
   } else {
@@ -314,21 +350,6 @@ function renderTimeline() {
       board.append(slot);
     });
   }
-
-  // the one timeline: the open project when its timeline is on, otherwise the key dates
-  // (starred steps) of the open goal, or of the whole section when no goal is open
-  const open = mine.find(g => g.id === goalOpen);
-  let items = null, hint;
-  if (open) {
-    const leaf = tlLeaf && tlFind(open, tlLeaf);
-    const src = leaf && !tlKids(leaf).length ? leaf : !tlKids(open).length ? open : null;
-    if (src && src.line !== false) { items = tlAllItems(src); hint = `${src.title} has no dated steps yet. Give a step a date like “Mar 14”.`; }
-    else { items = tlAllItems(open).filter(i => i.star); hint = 'No key dates in this goal. Star a step to pin it here.'; }
-  } else {
-    items = mine.flatMap(tlAllItems).filter(i => i.star);
-    hint = mine.length ? 'Star a step to make it a key date. Key dates show here.' : '';
-  }
-  if (mine.length) board.append(tlStrip(y, items, hint));
 
   // today: a red line through the board; pinned to an edge with the date when this year isn't now
   const ty = now.getFullYear();
@@ -369,6 +390,7 @@ function renderTimeline() {
   for (let m = 0; m < 12; m++) if (mine.filter(g => g.from <= m && m <= g.to).length > GOAL_LIMIT) busy.push(MONTH_NAMES[m]);
   if (busy.length) box.append(el('p', 'tl-warn', `${busy.join(', ')} ${busy.length > 1 ? 'have' : 'has'} more than ${GOAL_LIMIT} goals. Fewer goals are easier to keep.`));
 
+  const open = mine.find(g => g.id === goalOpen);
   if (open && goalEditing !== open.id) box.append(goalDetail(open));
   box.append(goalForm(y));
   box.append(goalBackup());
@@ -709,6 +731,7 @@ function renderCalMonth() {
   const grid = $('calGrid');
   grid.textContent = '';
   DOW.forEach(d => grid.append(el('div', 'cal-dow', d)));
+  const keyDays = tlKeyDays();
 
   // start on the Monday on/before the 1st; show whole weeks
   const start = new Date(calMonth);
@@ -749,8 +772,12 @@ function renderCalMonth() {
     if (imp) cell.classList.add('important');
     const mchips = jx && typeof entryMoods === 'function' && entryMoods(jx).length ? true : null;
 
+    // key dates from the timeline: the cell is tinted and names the first one
+    const key = keyDays.get(k);
+    if (key) { cell.classList.add('key'); cell.append(el('div', 'c-key', key.join(' · '))); }
     const due = tasksDueOn(k);
-    const fit = due.length > CAL_TASKS ? CAL_TASKS - 1 : CAL_TASKS;   // leave a line for "+N more"
+    const room = key ? CAL_TASKS - 1 : CAL_TASKS;
+    const fit = due.length > room ? room - 1 : room;   // leave a line for "+N more"
     due.slice(0, fit).forEach(t => cell.append(el('div', 'c-task' + (t.done ? ' done' : ''), t.title)));
     if (due.length > fit) cell.append(el('div', 'c-more', `+${due.length - fit} more`));
     if (due.length) {
@@ -760,6 +787,7 @@ function renderCalMonth() {
     }
 
     const label = [d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })];
+    if (key) label.push(`key date: ${key.join(', ')}`);
     if (imp) label.push('important day');
     if (mchips) label.push(`feeling ${moodNames(jx)}`);
     if (je) label.push(isRated(je) ? `day rated ${ratingText(ratingLo(je), ratingHi(je))} out of 10` : 'journal written, not rated');
