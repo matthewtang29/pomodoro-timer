@@ -15,10 +15,27 @@
 // study time. A session from a connected physical timer is shown the same way;
 // its controls are relayed to the computer the timer is plugged into.
 
+// The saved session, as the app window and the mini timer (minitimer.js) both read it, so they
+// always agree on whether there is one. It counts if an app window saved it in the last 12
+// hours. An open app window re-saves it every minute (see tick), even while it sits paused,
+// so a long pause doesn't make the mini timer think the session is gone while the app window
+// still shows it; with every app window closed it's dropped after 12 hours, by both alike.
+const LOCAL_TIMER_KEY = 'pomodoro-local-timer';
+const LOCAL_TIMER_IN_SESSION = ['GETREADY', 'FOCUS', 'REST', 'PAUSED', 'FOCUS_DONE', 'CHECKPOINT', 'CONTINUE'];
+const LOCAL_TIMER_KEEP_MS = 12 * 3600e3;
+function readSavedTimer(now) {
+  try {
+    const d = JSON.parse(localStorage.getItem(LOCAL_TIMER_KEY));
+    if (d && LOCAL_TIMER_IN_SESSION.includes(d.st) && (now || Date.now()) - d.savedAt < LOCAL_TIMER_KEEP_MS) return d;
+  } catch (e) {}
+  return null;
+}
+
 const LocalTimer = (() => {
-  const SAVE_KEY = 'pomodoro-local-timer';
+  const SAVE_KEY = LOCAL_TIMER_KEY;
   const GET_READY_MS = 6000;
-  const IN_SESSION = ['GETREADY', 'FOCUS', 'REST', 'PAUSED', 'FOCUS_DONE', 'CHECKPOINT', 'CONTINUE'];
+  const IN_SESSION = LOCAL_TIMER_IN_SESSION;
+  const HEARTBEAT_MS = 60000;   // re-save this often during a session (see readSavedTimer)
 
   let s = {
     st: 'MENU', pausedFrom: 'FOCUS', auto: false,
@@ -38,15 +55,14 @@ const LocalTimer = (() => {
   const remote = () => !!s.owner && !!myId() && s.owner !== myId();
   const CONTROLS = ['PAUSE', 'RESUME', 'EXIT', 'YES', 'NO'];
 
+  let lastSave = 0;
   function save() {
-    safeSetItem(SAVE_KEY, JSON.stringify({ ...s, savedAt: Date.now() }));
+    lastSave = Date.now();
+    safeSetItem(SAVE_KEY, JSON.stringify({ ...s, savedAt: lastSave }));
   }
   function restore() {
-    try {
-      const d = JSON.parse(localStorage.getItem(SAVE_KEY));
-      // resume a session if it was saved in the last 12 hours
-      if (d && IN_SESSION.includes(d.st) && Date.now() - d.savedAt < 12 * 3600e3) { delete d.savedAt; s = { ...s, ...d }; }
-    } catch (e) {}
+    const d = readSavedTimer();   // the same check the mini timer makes
+    if (d) { delete d.savedAt; s = { ...s, ...d }; }
   }
 
   function stateName() { return s.st === 'PAUSED' ? `PAUSED_${s.pausedFrom}` : s.st; }
@@ -263,6 +279,7 @@ const LocalTimer = (() => {
     const now = Date.now();
     checkSleep(now);
     advance(now);
+    if (inSession() && Math.abs(now - lastSave) >= HEARTBEAT_MS) save();   // still here (see readSavedTimer)
     // same rhythm as the Arduino: when the seconds change, plus a heartbeat every second
     if (secsLeft(now) !== lastSecs || now - lastEmit >= 1000) emit(now);
   }
@@ -285,6 +302,7 @@ const LocalTimer = (() => {
     askLockPermission,
     announce: () => emit(),
     busy: () => inSession() && !remote(),
+    touch: () => { if (inSession()) save(); },   // re-save now, so the mini timer catches up
     adopt,
     get muted() { return muted; },
   };

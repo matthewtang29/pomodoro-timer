@@ -18,10 +18,9 @@ const MiniTimer = (() => {
   const TITLE = 'Timer · Pomegranate';
   const KEEP = new URLSearchParams(location.search).get('keep') === '1';
   const LOADED = Date.now();
-  const STATE_KEY = 'pomodoro-local-timer';   // saved by LocalTimer (localtimer.js)
+  const STATE_KEY = LOCAL_TIMER_KEY;   // saved by LocalTimer (localtimer.js)
   const MODE_KEY = 'pomegranate-mini-mode';
   const PRESETS = { classic: [25, 5, 4], deep: [50, 10, 3], exam: [150, 30, 2] };   // same as the Timer page
-  const IN_SESSION = ['GETREADY', 'FOCUS', 'REST', 'PAUSED', 'FOCUS_DONE', 'CHECKPOINT', 'CONTINUE'];
 
   let mode = 'classic';
   let note = '', noteUntil = 0;
@@ -36,13 +35,8 @@ const MiniTimer = (() => {
   }
   const modeSettings = m => PRESETS[m] || customSettings();
 
-  function savedState() {
-    try {
-      const d = JSON.parse(localStorage.getItem(STATE_KEY));
-      if (d && IN_SESSION.includes(d.st) && Date.now() - d.savedAt < 12 * 3600e3) return d;
-    } catch (e) {}
-    return null;
-  }
+  // the same check the app window makes when it loads (readSavedTimer, localtimer.js)
+  const savedState = () => readSavedTimer();
 
   // Where the session is now. LocalTimer saves at each change, but a minimised app window
   // may only check the clock once a minute, so step through what's due the same way it does.
@@ -260,7 +254,7 @@ function runTimerCommand(cmd) {
     customOpen = false;
     saveSettings();
   }
-  if ((m[2] || cmd === 'AUTO') && status && !IDLE.includes(status.state)) { toast('A session is already running'); return true; }
+  if ((m[2] || cmd === 'AUTO') && status && !IDLE.includes(status.state)) { toast('A session is already running'); LocalTimer.touch(); return true; }
   askNotificationPermission();
   send(cmd);
   return true;
