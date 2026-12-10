@@ -441,6 +441,15 @@ function sortTasksBy(list, sort) {
 const FOLDED_KEY = 'pomodoro-folded-projects';
 const foldedProjects = new Set((() => { try { const a = JSON.parse(localStorage.getItem(FOLDED_KEY)); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; } catch (e) { return []; } })());
 
+// Pinned projects sit at the top of the sidebar list with a yellow star in place of the #. Kept on this device.
+const PINNED_KEY = 'pomodoro-pinned-projects';
+const pinnedProjects = new Set((() => { try { const a = JSON.parse(localStorage.getItem(PINNED_KEY)); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; } catch (e) { return []; } })());
+function togglePinProject(p) {
+  if (pinnedProjects.has(p)) pinnedProjects.delete(p); else pinnedProjects.add(p);
+  safeSetItem(PINNED_KEY, JSON.stringify([...pinnedProjects]));
+  renderSideNav();
+}
+
 const VIEW_LEVEL = { easy: 1, medium: 2, hard: 3 };
 const VIEW_TITLE = { easy: 'Easy tasks', medium: 'Medium tasks', hard: 'Hard tasks', all: 'All tasks', done: 'Done' };
 
@@ -524,12 +533,14 @@ function renderSideNav() {
   const box = $('sideProjects');
   box.textContent = '';
   $('sideProjectsWrap').hidden = !ps.length;
+  ps.sort((x, y) => pinnedProjects.has(y) - pinnedProjects.has(x));   // pinned first, each part still A–Z
   ps.forEach(p => {
+    const pinned = pinnedProjects.has(p);
     const n = open.filter(t => t.project === p).length;
     const b = el('button', 'side-proj');
     b.type = 'button';
     b.setAttribute('aria-pressed', String(!$('tasksView').hidden && projFilter === p));
-    b.append(el('span', 'hash', '#'), el('span', 'name', p), el('span', 'count', n ? String(n) : ''));
+    b.append(el('span', 'hash' + (pinned ? ' pinned' : ''), pinned ? '★' : '#'), el('span', 'name', p), el('span', 'count', n ? String(n) : ''));
     b.addEventListener('click', () => {
       projFilter = projFilter === p && !$('tasksView').hidden ? '' : p;
       qaFollowProject();
@@ -540,8 +551,14 @@ function renderSideNav() {
     del.title = `Delete project "${p}"`;
     del.setAttribute('aria-label', `Delete project ${p}`);
     del.addEventListener('click', () => deleteProject(p));
+    const pin = el('button', 'side-proj-pin' + (pinned ? ' on' : ''), pinned ? '★' : '☆');
+    pin.type = 'button';
+    pin.title = pinned ? `Unpin "${p}"` : `Pin "${p}" to the top`;
+    pin.setAttribute('aria-label', pinned ? `Unpin project ${p}` : `Pin project ${p}`);
+    pin.setAttribute('aria-pressed', String(pinned));
+    pin.addEventListener('click', () => togglePinProject(p));
     const row = el('div', 'side-proj-row');
-    row.append(b, del);
+    row.append(b, pin, del);
     box.append(row);
   });
   $('projDelete').hidden = !projFilter;
