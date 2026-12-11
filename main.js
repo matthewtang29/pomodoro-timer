@@ -1,6 +1,11 @@
 // ================================================================= START-UP
 // Tabs, installable-app setup, and first render. Loaded last.
 
+// No browser right-click menu in the app; text boxes keep theirs so copy and paste still work
+document.addEventListener('contextmenu', e => {
+  if (!e.target.closest('input, textarea, [contenteditable="true"]')) e.preventDefault();
+});
+
 const VIEWS = { today: 'todayView', timer: 'timerView', tasks: 'tasksView', calendar: 'calView', journal: 'journalView', habits: 'habitsView', sleep: 'sleepView' };
 
 function showTab(name) {

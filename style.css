@@ -270,7 +270,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .dial { width: min(360px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 18px 0 6px; }
 /* progress bar: time left in this phase (scaleX set by render() in app.js) */
 .bar { width: 100%; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin: 4px 0 10px; }
-.bar-fill { height: 100%; background: var(--focus); border-radius: inherit; transform-origin: left; transition: transform 1s linear, background .3s; }
+.bar-fill { height: 100%; background: var(--focus); border-radius: inherit; transform-origin: left; transition: background .3s; will-change: transform; }
 [data-phase="rest"] .bar-fill { background: var(--rest); }
 [data-phase="paused"] .bar-fill { background: var(--paused); }
 .phase { font-size: 14px; font-weight: 500; color: var(--muted); }
@@ -498,6 +498,7 @@ html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important;
 .mini-timer[data-phase="paused"] .mt-time { opacity: .55; }
 .mt-time svg { height: .8em; }
 .mt-bar { height: 4px; margin: 5px 0 0; }
+.mt-bar .bar-fill { transition: transform 1s linear, background .3s; }   /* the mini timer keeps easing from second to second */
 .mt-note { margin: 0; font-size: 12px; color: var(--muted); }
 .mt-actions { display: flex; flex-direction: column; gap: 3px; flex: none; }
 .mt-actions button { height: 23px; min-width: 66px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }

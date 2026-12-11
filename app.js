@@ -19,7 +19,27 @@ let readLoopDone = null;
 let sendChain = Promise.resolve();
 let status = null;          // last STATE line from the timer, parsed
 let audioCtx = null;
-let lastRingState = undefined;
+// The progress bar is drawn every frame while a block runs, sliding between whole seconds
+// (the timer only reports whole seconds), so it moves smoothly instead of stepping once a second.
+let ringNow = { st: undefined, secs: 0, total: 1, at: 0, running: false };
+let ringFrame = 0;
+function setRing(st, secs, total, running) {
+  if (st !== ringNow.st || secs !== ringNow.secs || total !== ringNow.total) ringNow.at = performance.now();
+  ringNow = { st, secs, total, at: ringNow.at, running };
+  drawRing();
+  if (running && !ringFrame) ringFrame = requestAnimationFrame(ringLoop);
+}
+function drawRing() {
+  const r = ringNow;
+  // slide toward the next second, but never past it until the timer says it has arrived
+  const left = r.running ? Math.max(r.secs - 1, r.secs - (performance.now() - r.at) / 1000) : r.secs;
+  ring.style.transform = `scaleX(${Math.max(0, Math.min(1, left / r.total))})`;
+}
+function ringLoop() {
+  ringFrame = 0;
+  drawRing();
+  if (ringNow.running) ringFrame = requestAnimationFrame(ringLoop);
+}
 
 const ring = $('ring');   // the progress bar under the time
 
@@ -368,14 +388,7 @@ function render() {
     secs = s.focus * 60; total = secs;
   }
   setSegClock($('time'), st === 'GETREADY' ? String(secs) : fmtClock(secs));
-  // Animate smoothly within a phase, but jump when the phase changes
-  if (st !== lastRingState) {
-    ring.style.transition = 'none';
-    ring.getBoundingClientRect();
-    lastRingState = st;
-  }
-  ring.style.transform = `scaleX(${Math.max(0, Math.min(1, secs / total))})`;
-  requestAnimationFrame(() => { ring.style.transition = ''; });
+  setRing(st, secs, total, ready && ['GETREADY', 'FOCUS', 'REST'].includes(st));
 
   let sub = '';
   if (!ready) sub = 'Restarting the timer…';
