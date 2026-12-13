@@ -279,12 +279,6 @@ function renameProject(from, to) {
   return true;
 }
 
-// Asks for a new name in a box (the toolbar button, used on phones where the sidebar is hidden)
-function promptRenameProject(p) {
-  const to = prompt(`Rename project "${p}" to:`, p);
-  if (to !== null) renameProject(p, to);
-}
-
 function setTaskDone(id, done) {
   const t = taskById(id);
   if (!t) return;
@@ -600,36 +594,27 @@ function renderSideNav() {
       qaFollowProject();
       showTab('tasks');
     });
-    const del = el('button', 'side-proj-del', '×');
-    del.type = 'button';
-    del.title = `Delete project "${p}"`;
-    del.setAttribute('aria-label', `Delete project ${p}`);
-    del.addEventListener('click', () => deleteProject(p));
-    const pin = el('button', 'side-proj-pin' + (pinned ? ' on' : ''), pinned ? '★' : '☆');
-    pin.type = 'button';
-    pin.title = pinned ? `Unpin "${p}"` : `Pin "${p}" to the top`;
-    pin.setAttribute('aria-label', pinned ? `Unpin project ${p}` : `Pin project ${p}`);
-    pin.setAttribute('aria-pressed', String(pinned));
-    pin.addEventListener('click', () => togglePinProject(p));
-    const ren = el('button', 'side-proj-ren', '✎');
-    ren.type = 'button';
-    ren.title = `Rename "${p}"`;
-    ren.setAttribute('aria-label', `Rename project ${p}`);
-    const row = el('div', 'side-proj-row');
-    ren.addEventListener('click', () => editProjectName(row, p));
-    b.addEventListener('dblclick', () => editProjectName(row, p));
-    row.append(b, ren, pin, del);
-    box.append(row);
+    box.append(b);
   });
-  $('projDelete').hidden = !projFilter;
-  $('projRename').hidden = !projFilter;
+  // the clicked project's own buttons (pin, rename, delete) sit under the Tasks page title
+  $('projActions').hidden = !projFilter;
+  if (projFilter && !$('projActions').querySelector('input')) {
+    const pinned = pinnedProjects.has(projFilter);
+    const pin = $('projPin');
+    pin.textContent = pinned ? '★ Pinned' : '☆ Pin';
+    pin.classList.toggle('on', pinned);
+    pin.setAttribute('aria-pressed', String(pinned));
+    pin.title = pinned ? 'Unpin this project' : 'Pin this project to the top of the sidebar';
+  }
 }
 
-// Swaps a sidebar project row for a name box: Enter or clicking away saves, Esc cancels
-function editProjectName(row, p) {
+// Puts a name box in place of the project buttons: Enter or clicking away saves, Esc cancels
+function editProjectName(box, p) {
+  if (box.querySelector('input')) return;
+  const btns = [...box.children];
   const inp = document.createElement('input');
   inp.type = 'text';
-  inp.className = 'side-proj-input';
+  inp.className = 'proj-name-input';
   inp.value = p;
   inp.maxLength = 60;
   inp.setAttribute('aria-label', `New name for project ${p}`);
@@ -637,15 +622,18 @@ function editProjectName(row, p) {
   const finish = save => {
     if (done) return;
     done = true;
+    inp.remove();
+    btns.forEach(b => { b.hidden = false; });
     if (!(save && renameProject(p, inp.value))) renderSideNav();
+    $('projRename').focus();
   };
   inp.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
   inp.addEventListener('blur', () => finish(true));
-  row.textContent = '';
-  row.append(inp);
+  btns.forEach(b => { b.hidden = true; });
+  box.append(inp);
   inp.focus();
   inp.select();
 }
@@ -902,7 +890,8 @@ function setTaskView(v) {
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setTaskView(b.dataset.view)));
 $('projFilter').addEventListener('change', () => { projFilter = $('projFilter').value; qaFollowProject(); renderTasks(); });
 $('projDelete').addEventListener('click', () => { if (projFilter) deleteProject(projFilter); });
-$('projRename').addEventListener('click', () => { if (projFilter) promptRenameProject(projFilter); });
+$('projRename').addEventListener('click', () => { if (projFilter) editProjectName($('projActions'), projFilter); });
+$('projPin').addEventListener('click', () => { if (projFilter) togglePinProject(projFilter); });
 $('taskSort').value = taskSort;
 $('taskSort').addEventListener('change', () => {
   taskSort = TASK_SORTS.includes($('taskSort').value) ? $('taskSort').value : 'project';
