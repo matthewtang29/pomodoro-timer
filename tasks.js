@@ -231,6 +231,60 @@ function deleteProject(p) {
   });
 }
 
+// Renames a project: its tasks get the new #tag, and its pin, fold and dashboard
+// "hidden" setting go with it. Renaming to a name that exists merges the two (asks first).
+function renameProject(from, to) {
+  to = String(to || '').trim().replace(/^#+\s*/, '');
+  if (!to || to === from) return false;
+  const tagged = tasks.items.filter(t => t.project === from);
+  if (!tagged.length) return false;
+  const merge = projects().includes(to);
+  if (merge && !confirm(`Project "${to}" already exists.\n\nMove the ${tagged.length} task${tagged.length === 1 ? '' : 's'} from "${from}" into it?`)) return false;
+  const hiddenList = () => (typeof upcomingPrefs !== 'undefined' ? upcomingPrefs.hidden : null);
+  const before = {
+    pinned: [...pinnedProjects], folded: [...foldedProjects],
+    hidden: hiddenList() ? hiddenList().slice() : null, filter: projFilter, qa: qaState.project,
+  };
+  const moveName = (set, key) => {
+    if (!set.has(from)) return;
+    set.delete(from);
+    if (!merge) set.add(to);   // merging: the existing project keeps its own setting
+    safeSetItem(key, JSON.stringify([...set]));
+  };
+  tagged.forEach(t => { t.project = to; });
+  moveName(pinnedProjects, PINNED_KEY);
+  moveName(foldedProjects, FOLDED_KEY);
+  if (hiddenList()) {
+    const h = new Set(hiddenList());
+    if (h.has(from)) { h.delete(from); if (!merge) h.add(to); upcomingPrefs.hidden = [...h]; saveUpcomingPrefs(); }
+  }
+  if (projFilter === from) projFilter = to;
+  if (qaState.project === from) qaState.project = to;
+  saveTasks();
+  refreshTaskViews();
+  renderQaPreview();
+  toast(merge ? `Moved "${from}" into "${to}"` : `Renamed "${from}" to "${to}"`, 'Undo', () => {
+    tagged.forEach(t => { if (t.project === to) t.project = from; });
+    pinnedProjects.clear(); before.pinned.forEach(p => pinnedProjects.add(p));
+    foldedProjects.clear(); before.folded.forEach(p => foldedProjects.add(p));
+    safeSetItem(PINNED_KEY, JSON.stringify(before.pinned));
+    safeSetItem(FOLDED_KEY, JSON.stringify(before.folded));
+    if (before.hidden) { upcomingPrefs.hidden = before.hidden; saveUpcomingPrefs(); }
+    if (projFilter === to) projFilter = before.filter;
+    if (qaState.project === to) qaState.project = before.qa;
+    saveTasks();
+    refreshTaskViews();
+    renderQaPreview();
+  });
+  return true;
+}
+
+// Asks for a new name in a box (the toolbar button, used on phones where the sidebar is hidden)
+function promptRenameProject(p) {
+  const to = prompt(`Rename project "${p}" to:`, p);
+  if (to !== null) renameProject(p, to);
+}
+
 function setTaskDone(id, done) {
   const t = taskById(id);
   if (!t) return;
@@ -557,11 +611,43 @@ function renderSideNav() {
     pin.setAttribute('aria-label', pinned ? `Unpin project ${p}` : `Pin project ${p}`);
     pin.setAttribute('aria-pressed', String(pinned));
     pin.addEventListener('click', () => togglePinProject(p));
+    const ren = el('button', 'side-proj-ren', '✎');
+    ren.type = 'button';
+    ren.title = `Rename "${p}"`;
+    ren.setAttribute('aria-label', `Rename project ${p}`);
     const row = el('div', 'side-proj-row');
-    row.append(b, pin, del);
+    ren.addEventListener('click', () => editProjectName(row, p));
+    b.addEventListener('dblclick', () => editProjectName(row, p));
+    row.append(b, ren, pin, del);
     box.append(row);
   });
   $('projDelete').hidden = !projFilter;
+  $('projRename').hidden = !projFilter;
+}
+
+// Swaps a sidebar project row for a name box: Enter or clicking away saves, Esc cancels
+function editProjectName(row, p) {
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'side-proj-input';
+  inp.value = p;
+  inp.maxLength = 60;
+  inp.setAttribute('aria-label', `New name for project ${p}`);
+  let done = false;
+  const finish = save => {
+    if (done) return;
+    done = true;
+    if (!(save && renameProject(p, inp.value))) renderSideNav();
+  };
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  inp.addEventListener('blur', () => finish(true));
+  row.textContent = '';
+  row.append(inp);
+  inp.focus();
+  inp.select();
 }
 
 // One task row. Used on the Tasks tab and in the Calendar day panel.
@@ -816,6 +902,7 @@ function setTaskView(v) {
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setTaskView(b.dataset.view)));
 $('projFilter').addEventListener('change', () => { projFilter = $('projFilter').value; qaFollowProject(); renderTasks(); });
 $('projDelete').addEventListener('click', () => { if (projFilter) deleteProject(projFilter); });
+$('projRename').addEventListener('click', () => { if (projFilter) promptRenameProject(projFilter); });
 $('taskSort').value = taskSort;
 $('taskSort').addEventListener('change', () => {
   taskSort = TASK_SORTS.includes($('taskSort').value) ? $('taskSort').value : 'project';

@@ -215,7 +215,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .side-proj-row:hover .side-proj-pin, .side-proj-pin:focus-visible { opacity: 1; }
 .side-proj-pin:hover:not(:disabled) { color: #f5c518; background: var(--hover); }
 .side-proj-pin.on { color: #f5c518; }
-@media (hover: none) { .side-proj-del, .side-proj-pin { opacity: .6; } }
+.side-proj-ren { flex: none; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; font-size: 14px; line-height: 1; color: var(--faint); opacity: 0; }
+.side-proj-row:hover .side-proj-ren, .side-proj-ren:focus-visible { opacity: 1; }
+.side-proj-ren:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.side-proj-input { flex: 1; min-width: 0; margin: 1px 0; padding: 5px 10px; font-size: 14px; }
+@media (hover: none) { .side-proj-del, .side-proj-pin, .side-proj-ren { opacity: .6; } }
 
 .side-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
 .device { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; line-height: 1.3; }
