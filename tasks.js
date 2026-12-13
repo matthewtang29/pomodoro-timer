@@ -605,6 +605,9 @@ function renderTaskTitle() {
   if (h.querySelector('input')) return;   // being renamed: leave the box alone
   h.textContent = '';
   h.classList.toggle('proj-title', !!projFilter);
+  // inside a project the Sort and project menus step aside for its Delete button
+  $('taskSort').hidden = $('projFilter').hidden = !!projFilter;
+  $('projDelete').hidden = !projFilter;
   if (!projFilter) { h.textContent = VIEW_TITLE[taskView]; return; }
   const p = projFilter;
   const pinned = pinnedProjects.has(p);
@@ -623,7 +626,6 @@ function renderTaskTitle() {
 }
 
 // Turns the title into a name box: Enter or clicking away saves, Esc cancels.
-// "Delete project" shows beside the box while it is open.
 function editProjectName(p) {
   const h = $('taskTitle');
   if (h.querySelector('input')) return;
@@ -633,9 +635,6 @@ function editProjectName(p) {
   inp.value = p;
   inp.maxLength = 60;
   inp.setAttribute('aria-label', `New name for project ${p}`);
-  const del = el('button', 'pt-del', 'Delete project');
-  del.type = 'button';
-  del.title = 'Delete this project (its tasks are kept)';
   let done = false;
   const finish = save => {
     if (done) return;
@@ -650,10 +649,8 @@ function editProjectName(p) {
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
   inp.addEventListener('blur', () => finish(true));
-  del.addEventListener('mousedown', e => e.preventDefault());   // keep the box from saving first
-  del.addEventListener('click', () => { done = true; h.textContent = ''; renderTaskTitle(); deleteProject(p); });
   h.textContent = '';
-  h.append(el('span', 'pt-hash', '#'), inp, del);
+  h.append(el('span', 'pt-hash', '#'), inp);
   inp.style.width = Math.max(4, p.length + 1) + 'ch';
   inp.addEventListener('input', () => { inp.style.width = Math.max(4, inp.value.length + 1) + 'ch'; });
   inp.focus();
@@ -911,6 +908,7 @@ function setTaskView(v) {
 }
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setTaskView(b.dataset.view)));
 $('projFilter').addEventListener('change', () => { projFilter = $('projFilter').value; qaFollowProject(); renderTasks(); });
+$('projDelete').addEventListener('click', () => { if (projFilter) deleteProject(projFilter); });
 $('taskSort').value = taskSort;
 $('taskSort').addEventListener('change', () => {
   taskSort = TASK_SORTS.includes($('taskSort').value) ? $('taskSort').value : 'project';
