@@ -565,8 +565,7 @@ function renderTasks() {
   // page header
   const shown = groups.reduce((a, g) => a + (g.plain ? 0 : g.items.length), 0);
   const doneToday = tasks.items.filter(t => t.done && dayKey(t.done) === today).length;
-  $('taskTitle').textContent = VIEW_TITLE[taskView];
-  $('taskSub').textContent = (projFilter ? `#${projFilter} · ` : '')
+  $('taskSub').textContent = (projFilter ? `${VIEW_TITLE[taskView]} · ` : '')
     + `${shown} task${shown === 1 ? '' : 's'}` + (taskView !== 'done' ? ` · ${doneToday} done today` : '');
   renderSideNav();
 }
@@ -596,44 +595,67 @@ function renderSideNav() {
     });
     box.append(b);
   });
-  // the clicked project's own buttons (pin, rename, delete) sit under the Tasks page title
-  $('projActions').hidden = !projFilter;
-  if (projFilter && !$('projActions').querySelector('input')) {
-    const pinned = pinnedProjects.has(projFilter);
-    const pin = $('projPin');
-    pin.textContent = pinned ? '★ Pinned' : '☆ Pin';
-    pin.classList.toggle('on', pinned);
-    pin.setAttribute('aria-pressed', String(pinned));
-    pin.title = pinned ? 'Unpin this project' : 'Pin this project to the top of the sidebar';
-  }
+  renderTaskTitle();
 }
 
-// Puts a name box in place of the project buttons: Enter or clicking away saves, Esc cancels
-function editProjectName(box, p) {
-  if (box.querySelector('input')) return;
-  const btns = [...box.children];
+// The Tasks page title: the view ("All tasks") or, with a project picked, that project's
+// name. Clicking the name renames it; the star beside it pins it.
+function renderTaskTitle() {
+  const h = $('taskTitle');
+  if (h.querySelector('input')) return;   // being renamed: leave the box alone
+  h.textContent = '';
+  h.classList.toggle('proj-title', !!projFilter);
+  if (!projFilter) { h.textContent = VIEW_TITLE[taskView]; return; }
+  const p = projFilter;
+  const pinned = pinnedProjects.has(p);
+  const name = el('button', 'pt-name', p);
+  name.type = 'button';
+  name.title = 'Rename this project';
+  name.setAttribute('aria-label', `Project ${p}. Rename`);
+  name.addEventListener('click', () => editProjectName(p));
+  const star = el('button', 'pt-star' + (pinned ? ' on' : ''), pinned ? '★' : '☆');
+  star.type = 'button';
+  star.title = pinned ? 'Unpin this project' : 'Pin this project to the top of the sidebar';
+  star.setAttribute('aria-label', pinned ? `Unpin project ${p}` : `Pin project ${p}`);
+  star.setAttribute('aria-pressed', String(pinned));
+  star.addEventListener('click', () => { togglePinProject(p); $('taskTitle').querySelector('.pt-star')?.focus(); });
+  h.append(el('span', 'pt-hash', '#'), name, star);
+}
+
+// Turns the title into a name box: Enter or clicking away saves, Esc cancels.
+// "Delete project" shows beside the box while it is open.
+function editProjectName(p) {
+  const h = $('taskTitle');
+  if (h.querySelector('input')) return;
   const inp = document.createElement('input');
   inp.type = 'text';
-  inp.className = 'proj-name-input';
+  inp.className = 'pt-input';
   inp.value = p;
   inp.maxLength = 60;
   inp.setAttribute('aria-label', `New name for project ${p}`);
+  const del = el('button', 'pt-del', 'Delete project');
+  del.type = 'button';
+  del.title = 'Delete this project (its tasks are kept)';
   let done = false;
   const finish = save => {
     if (done) return;
     done = true;
-    inp.remove();
-    btns.forEach(b => { b.hidden = false; });
-    if (!(save && renameProject(p, inp.value))) renderSideNav();
-    $('projRename').focus();
+    const v = inp.value;
+    h.textContent = '';   // drops the box so the title can draw again
+    if (!(save && renameProject(p, v))) renderTaskTitle();
+    if (!save) h.querySelector('.pt-name')?.focus();   // Esc: back on the name
   };
   inp.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
   inp.addEventListener('blur', () => finish(true));
-  btns.forEach(b => { b.hidden = true; });
-  box.append(inp);
+  del.addEventListener('mousedown', e => e.preventDefault());   // keep the box from saving first
+  del.addEventListener('click', () => { done = true; h.textContent = ''; renderTaskTitle(); deleteProject(p); });
+  h.textContent = '';
+  h.append(el('span', 'pt-hash', '#'), inp, del);
+  inp.style.width = Math.max(4, p.length + 1) + 'ch';
+  inp.addEventListener('input', () => { inp.style.width = Math.max(4, inp.value.length + 1) + 'ch'; });
   inp.focus();
   inp.select();
 }
@@ -889,9 +911,6 @@ function setTaskView(v) {
 }
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setTaskView(b.dataset.view)));
 $('projFilter').addEventListener('change', () => { projFilter = $('projFilter').value; qaFollowProject(); renderTasks(); });
-$('projDelete').addEventListener('click', () => { if (projFilter) deleteProject(projFilter); });
-$('projRename').addEventListener('click', () => { if (projFilter) editProjectName($('projActions'), projFilter); });
-$('projPin').addEventListener('click', () => { if (projFilter) togglePinProject(projFilter); });
 $('taskSort').value = taskSort;
 $('taskSort').addEventListener('change', () => {
   taskSort = TASK_SORTS.includes($('taskSort').value) ? $('taskSort').value : 'project';

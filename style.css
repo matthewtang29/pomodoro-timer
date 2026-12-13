@@ -233,9 +233,21 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .page-head h2 { font-size: 28px; font-weight: 600; letter-spacing: -.028em; line-height: 1.15; }
 .page-head p { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
 .page-head .push { margin-left: auto; }
-.proj-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
-.proj-actions #projPin.on { color: #f5c518; }
-.proj-name-input { height: 30px; width: min(260px, 100%); padding: 0 10px; font-size: 14px; }
+.page-head h2.proj-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.pt-hash { color: var(--faint); font-weight: 500; margin-right: 10px; }
+.pt-name { height: auto; min-width: 0; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 8px; background: transparent;
+  font: inherit; letter-spacing: inherit; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.pt-name:hover:not(:disabled) { background: var(--hover); }
+.pt-star { flex: none; width: 34px; height: 34px; padding: 0; margin-left: 4px; border: 0; border-radius: 8px; background: transparent;
+  font-size: 22px; line-height: 1; color: var(--faint); }
+.pt-star:hover:not(:disabled) { color: #f5c518; background: var(--hover); }
+.pt-star.on { color: #f5c518; }
+.page-head input.pt-input { font-size: inherit; min-width: 4ch; max-width: 100%; height: auto; padding: 0 6px; margin-left: -6px; border: 0; border-bottom: 2px solid var(--accent);
+  border-radius: 6px 6px 0 0; background: var(--hover); font: inherit; letter-spacing: inherit; color: var(--text); outline: none; }
+.page-head input.pt-input:focus-visible { outline: 0; border-color: transparent; border-bottom-color: var(--accent); }
+.pt-del { flex: none; height: 28px; margin-left: 12px; padding: 0 10px; border: 0; background: transparent; font-size: 13px; font-weight: 450;
+  letter-spacing: 0; color: var(--down); opacity: .8; }
+.pt-del:hover:not(:disabled) { opacity: 1; background: var(--hover); }
 .inline-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 
 /* plain sections inside a view */
