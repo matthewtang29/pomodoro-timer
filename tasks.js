@@ -11,6 +11,7 @@ let taskView = 'all';
 let projFilter = '';
 let editingId = null;
 let currentTaskId = null;           // task linked to the timer
+let focusUnsaved = false;   // focus time added since the last save (saved every 10 s, and on close)
 let qaState = { due: '', priority: 4, difficulty: 3, project: '' };   // values from the form controls
 
 // keep only well-formed tasks (an object with an id and a title), so bad data can't crash rendering
@@ -26,6 +27,7 @@ function loadTasks() {
   return { v: 1, items: [] };
 }
 function saveTasks() {
+  focusUnsaved = false;
   if (typeof Sync !== 'undefined') Sync.stamp('tasks');
   safeSetItem(TASKS_KEY, JSON.stringify(tasks));
   renderSideNav();
@@ -339,8 +341,14 @@ function onFocusTick(secs) {
     liveSession.diffs[t.id] = t.difficulty;
   }
   if (Date.now() - lastTaskSave > 10000) { lastTaskSave = Date.now(); saveTasks(); }
+  else focusUnsaved = true;
 }
-window.addEventListener('pagehide', saveTasks);
+// On close, save only the focus time not saved yet. Saving unconditionally wrote this window's
+// copy of the whole list over the stored one: the hidden Ctrl+Space / Ctrl+0 windows and a
+// second "already open" window keep the list as it was when they loaded, so closing or reloading
+// one put back tasks checked off in the app since. Sync didn't repair it: the old copy is older
+// than the cloud's, so it isn't uploaded, and the cloud's isn't downloaded again (only changes).
+window.addEventListener('pagehide', () => { if (focusUnsaved) saveTasks(); });
 
 function refreshTaskViews() {
   if (!$('tasksView').hidden) renderTasks();
