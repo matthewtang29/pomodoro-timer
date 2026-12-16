@@ -308,7 +308,11 @@ const Sync = (() => {
   // retries, and an account switch or "Delete my cloud data" would also have to clear it.
   const SYNC_KINDS = ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'];
   const FULL_EVERY = 30 * 864e5;
-  const deltaKey = kind => 'pomodoro-sync-delta-' + kind;   // { uid, mark, full, u }
+  const deltaKey = kind => 'pomodoro-sync-delta-' + kind;   // { uid, mark, full, u, v }
+  // v: marks saved before v2 are dropped, so each device reads everything once more. A window
+  // holding an old copy used to write it over the stored tasks on close (tasks.js, pagehide),
+  // and a "changed since" read never brought the cloud's newer copy back; a full read does.
+  const DELTA_V = 2;
   let delta = {};      // kind -> { mark, full } for the signed-in account (missing: full read next)
   let fullRead = {};   // kind -> listening to the whole collection, its server snapshot not seen yet
   // Where this device's next read of a collection starts: a mark (ms), or null for a full read
@@ -320,7 +324,7 @@ const Sync = (() => {
     remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };
     SYNC_KINDS.forEach(kind => {
       const s = read(deltaKey(kind), null);
-      if (!s || s.uid !== uid || typeof s.mark !== 'number') return;   // another account's, or none
+      if (!s || s.uid !== uid || typeof s.mark !== 'number' || s.v !== DELTA_V) return;   // another account's, none, or older
       delta[kind] = { mark: s.mark, full: s.full || 0 };
       if (kind !== 'meta' && s.u && typeof s.u === 'object') remoteU[kind] = s.u;
     });
@@ -329,7 +333,7 @@ const Sync = (() => {
   // failing to save. Mark and remoteU go in one value, so they always match each other.
   function saveDelta(kind) {
     if (!user || !delta[kind]) return;
-    const v = { uid: user.uid, mark: delta[kind].mark, full: delta[kind].full };
+    const v = { uid: user.uid, mark: delta[kind].mark, full: delta[kind].full, v: DELTA_V };
     if (kind !== 'meta') v.u = remoteU[kind];
     try { localStorage.setItem(deltaKey(kind), JSON.stringify(v)); }
     catch (e) { try { localStorage.removeItem(deltaKey(kind)); } catch (e2) {} }   // full read next time

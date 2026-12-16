@@ -143,13 +143,23 @@ const SingleWindow = (() => {
   const forever = () => new Promise(() => {});
 
   function hold(steal) {
+    let held = false;
     return navigator.locks.request(LOCK, steal ? { steal: true } : { ifAvailable: true }, lock => {
       if (!lock) { handOff(); return; }   // another window has it
+      held = true;
       if (channel) channel.onmessage = e => onLaunch(e.data);
+      startServices();
       handleLaunchAction();
       runPendingTimerCommand();   // a Start pressed in the Ctrl+0 mini timer before this window opened
       return forever();   // keep the lock until this window closes
-    }).catch(() => showBlocked('Pomegranate is now open in another window.'));   // taken over by another window
+    }).catch(() => {
+      // the lock itself failed: run as if this browser had no locks
+      if (!held) { startServices(); handleLaunchAction(); return; }
+      // taken over by another window: stop saving at once, then reload, which starts nothing
+      // (no timer, sync or board) and closes this window if the browser allows it
+      appInert = true;
+      location.reload();
+    });
   }
 
   // this is the open window: do what the new one was opened for
@@ -172,6 +182,7 @@ const SingleWindow = (() => {
 
   // this is the extra window: hand over and close
   function handOff() {
+    appInert = true;
     const tab = (location.hash || '').slice(1);
     if (channel) channel.postMessage({ type: 'launch', action: launchAction || '', tab: VIEWS[tab] ? tab : '' });
     window.close();
@@ -179,13 +190,14 @@ const SingleWindow = (() => {
   }
 
   function showBlocked(text) {
+    appInert = true;
     if (document.getElementById('dupOverlay')) return;
     const box = el('div', 'dup-overlay');
     box.id = 'dupOverlay';
     box.setAttribute('role', 'alertdialog');
     box.setAttribute('aria-modal', 'true');
     const card = el('div', 'dup-card box pad');
-    card.append(el('h2', null, text), el('p', 'sync-note', 'Use that window, or switch to this one. The other window will pause.'));
+    card.append(el('h2', null, text), el('p', 'sync-note', 'Use that window, or switch to this one. The other window will close.'));
     const use = el('button', 'primary', 'Use this window');
     use.type = 'button';
     use.addEventListener('click', () => {
@@ -199,13 +211,29 @@ const SingleWindow = (() => {
   }
 
   function start() {
-    if (!navigator.locks) { handleLaunchAction(); return; }   // very old browser: no check
+    if (!navigator.locks) { startServices(); handleLaunchAction(); return; }   // very old browser: no check
     let steal = false;
     try { steal = sessionStorage.getItem(TAKE) === '1'; sessionStorage.removeItem(TAKE); } catch (e) {}
     hold(steal);
   }
   return { start };
 })();
+
+// The timer, cloud sync and the board connection run only in the window that holds the lock
+// above, so a second copy never ticks, syncs, uploads or saves anything.
+let servicesStarted = false;
+function startServices() {
+  if (servicesStarted) return;
+  servicesStarted = true;
+  LocalTimer.start();   // the timer (always, unless BOARD_RUNS_TIMER in app.js hands it to the board)
+  Sync.start();         // reconnects cloud sync if you signed in before
+  // The installed app reconnects to the timer it used last time, without the port picker
+  if (isInstalledApp && 'serial' in navigator) {
+    navigator.serial.getPorts().then(ports => {
+      if (ports.length === 1 && !port) connect(ports[0]);
+    }).catch(() => {});
+  }
+}
 
 // ---------------------------------------------------------------- first render
 if (IS_POPUP) {
@@ -224,19 +252,10 @@ if (IS_POPUP) {
   qaDefaults();
   renderProjectLists();
   render();
-  LocalTimer.start();   // the timer (always, unless BOARD_RUNS_TIMER in app.js hands it to the board)
-  Sync.start();         // reconnects cloud sync if you signed in before
   Notify.start();       // timer-finished alerts (settings in the ⚙ menu)
   Push.start();         // alerts while the app is closed (needs sign-in)
   showTab((location.hash || '').slice(1) || 'timer');
-  SingleWindow.start();  // only one Pomegranate window at a time; also runs a shortcut's action
-
-  // The installed app reconnects to the timer it used last time, without the port picker
-  if (isInstalledApp && 'serial' in navigator) {
-    navigator.serial.getPorts().then(ports => {
-      if (ports.length === 1 && !port) connect(ports[0]);
-    }).catch(() => {});
-  }
+  SingleWindow.start();  // only one Pomegranate window at a time; starts the timer and sync; runs a shortcut's action
 }
 
 // No pinch zoom on iPhone: Safari ignores user-scalable=no in the viewport tag, so stop its

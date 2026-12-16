@@ -481,7 +481,11 @@ function log(text) { console.debug('[timer]', text); }
 // warning (not one per failed write) and clear it as soon as a save works again.
 let saveFailing = false;
 let persistAsked = false;
+// A second copy of the app (main.js, "one window at a time") saves nothing: its data is a copy
+// from when it loaded, and writing it would put back what the open window changed since.
+let appInert = false;
 function safeSetItem(key, value) {
+  if (appInert) return false;
   try {
     localStorage.setItem(key, value);
   } catch (e) {
