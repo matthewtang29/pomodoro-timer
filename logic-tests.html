@@ -633,6 +633,8 @@
     eq('one small thing: a quiet week, said gently', [wk('2026-06-08').quiet, g("Recap.headline(Recap.weekStats('2026-06-08'))[0]")], [true, 'A quiet week']);
 
     group('Weekly recap: popping up once');
+    // the card counts as closed when the browser's close event has run, which a busy computer can delay
+    const recapClosed = async () => { for (let i = 0; i < 100 && w.document.querySelector('dialog.recap'); i++) await wait(50); };
     set("Recap.close(); Recap.forget(); servicesStarted = true;");
     eq('a week with something in it is due', g('Recap.due()'), '2026-06-08');
     ok('nothing in the way: it may show', g('Recap.canShow()'));
@@ -646,13 +648,13 @@
     eq('it opens on the finished week', w.document.querySelectorAll('dialog.recap[open]').length, 1);
     eq('...and is not marked as seen until it is closed', g('Recap.seen'), '');
     set('Recap.close()');
-    await wait(50);
+    await recapClosed();
     eq('closed: seen, and not due again', g('[Recap.seen, Recap.due(), localStorage.getItem("pomodoro-recap-seen")]'), ['2026-06-08', null, '2026-06-08']);
     eq('an older week coming in from sync changes nothing', g("[Recap.setSeen('2026-06-01'), Recap.setSeen('bad'), Recap.seen]"), [false, false, '2026-06-08']);
     set("Recap.open('2026-06-03')");
     ok('a past week opens again, with both arrows', w.document.querySelector('.recap .rc-head p').textContent.includes('Jun 1'));
     set('Recap.close()');
-    await wait(50);
+    await recapClosed();
     setNow(new Date(2026, 5, 22, 0, 5).getTime());
     set(`tasks.items = ${JSON.stringify([T('a', 3, '2026-06-17', noonOf(5, 17))])}`);
     eq('the next Monday the new week is due', g('Recap.due()'), '2026-06-15');
@@ -695,7 +697,7 @@
     eq('tapping a word lists its days, newest first', [...w.document.querySelectorAll('.recap .rc-day b')].map(b => b.textContent), ['Fri, Jun 12', 'Wed, Jun 10 \u00b7 2 times']);
     ok('journal text is shown as text, never as page code', w.document.querySelector('.recap .rc-worddays').textContent.includes('<b>library</b>'));
     set('Recap.close()');
-    await wait(50);
+    await recapClosed();
     resetAll();
 
     // ------------------------------------------------------------ timer parity
