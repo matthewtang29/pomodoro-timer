@@ -232,6 +232,7 @@ function startServices() {
   servicesStarted = true;
   LocalTimer.start();   // the timer (always, unless BOARD_RUNS_TIMER in app.js hands it to the board)
   Sync.start();         // reconnects cloud sync if you signed in before
+  TimelineMove.start(); // old timeline goals go to Planning, once (after Sync: it has to know what changed)
   // The installed app reconnects to the timer it used last time, without the port picker
   if (isInstalledApp && 'serial' in navigator) {
     navigator.serial.getPorts().then(ports => {

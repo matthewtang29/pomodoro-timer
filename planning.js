@@ -1,6 +1,6 @@
 // ================================================================= PLANNING
 // Plans one Waterloo term at a time (Winter Jan-Apr, Spring May-Aug, Fall Sep-Dec): a budget,
-// a packing list, recipes, projects and a personal list, plus the year's Timeline (calendar.js).
+// a packing list, recipes, projects and a personal list.
 // Everything is edited in place: type in a box and it saves by itself.
 //
 // Stored as { items: { id: item } }, one flat list so each thing syncs as its own cloud document
@@ -11,8 +11,10 @@
 //   packgroup                          a packing category
 //   packing   group, done              group: id of its packgroup
 //   recipe    link, ingredients, steps
-//   project   goal, due, done, steps   steps: [{ id, text, when: 'YYYY-MM-DD' | '', done }]
-//   personal  done
+//   project   goal, due, done, steps   steps: [{ id, text, when: 'YYYY-MM-DD' | '', done, note?, star? }]
+//             note?, oldSteps?         oldSteps: steps only the old timeline had (timelinemove.js), same shape
+//   personal  done, group?, when?, note?, star?   group: the heading it sits under
+// star: a key date, shown in the Calendar
 
 const PLANNING_KEY = 'pomodoro-planning-v1';
 const PLANNING_UI_KEY = 'pomodoro-planning-ui';   // the term and section last open, on this device
@@ -27,7 +29,6 @@ const PN_TABS = [
   { id: 'recipes', name: 'Recipes' },
   { id: 'projects', name: 'Projects' },
   { id: 'personal', name: 'Personal' },
-  { id: 'timeline', name: 'Timeline' },
 ];
 const PN_TYPES = ['term', 'budget', 'packgroup', 'packing', 'recipe', 'project', 'personal'];
 const PN_EVERY = { once: 'one time', week: 'per week', month: 'per month' };
@@ -42,7 +43,11 @@ function cleanPlanning(d) {
   for (const [id, it] of Object.entries(d.items)) {
     if (!pnItemOk(id, it)) continue;
     it.id = id;
-    if (it.type === 'project') it.steps = Array.isArray(it.steps) ? it.steps.filter(s => isPlainObj(s) && s.id && typeof s.text === 'string') : [];
+    if (it.type === 'project') {
+      const steps = l => (Array.isArray(l) ? l.filter(s => isPlainObj(s) && s.id && typeof s.text === 'string') : []);
+      it.steps = steps(it.steps);
+      if ('oldSteps' in it) it.oldSteps = steps(it.oldSteps);
+    }
     if (it.type === 'budget') { it.amount = Number.isFinite(it.amount) ? it.amount : 0; if (!PN_EVERY[it.every]) it.every = 'once'; }
     out[id] = it;
   }
@@ -61,7 +66,7 @@ let pnSaveTimer = null;
 function savePlanning() {
   clearTimeout(pnSaveTimer); pnSaveTimer = null;
   if (typeof Sync !== 'undefined') Sync.stamp('planning');
-  safeSetItem(PLANNING_KEY, JSON.stringify(planning));
+  return safeSetItem(PLANNING_KEY, JSON.stringify(planning));
 }
 // while typing: save shortly after the last key
 function pnSaveSoon() { clearTimeout(pnSaveTimer); pnSaveTimer = setTimeout(savePlanning, 500); }
@@ -130,6 +135,20 @@ function pnDelete(ids, what) {
     savePlanning();
     renderPlanning();
   });
+}
+
+// key dates (starred steps and personal lines) by day, for the Calendar
+function pnKeyDays() {
+  const m = new Map();
+  Object.values(planning.items).forEach(i => {
+    const list = i.type === 'project' ? i.steps.concat(i.oldSteps || []) : i.type === 'personal' ? [{ ...i, text: i.name }] : [];
+    list.forEach(s => {
+      if (!s.star || !s.when) return;
+      if (!m.has(s.when)) m.set(s.when, []);
+      m.get(s.when).push(s.text);
+    });
+  });
+  return m;
 }
 
 const pnTermId = () => `term-${pnTermKey()}`;
@@ -257,22 +276,20 @@ function pnEmpty(text, buttons = []) {
 function renderPlanning() {
   const term = PN_TERMS.find(t => t.id === pnSeason);
   const info = pnTermInfo();
-  $('pnTitle').textContent = pnTab === 'timeline' ? String(pnYear) : `${term.name} ${pnYear}`;
+  $('pnTitle').textContent = `${term.name} ${pnYear}`;
   const short = k => { const d = keyToDate(k); return `${MO[d.getMonth()]} ${d.getDate()}`; };
-  $('pnSub').textContent = pnTab === 'timeline' ? `Goals for the year · ${term.name} is shaded` : `${short(info.start)} – ${short(info.end)} · ${info.weeks} weeks`;
+  $('pnSub').textContent = `${short(info.start)} – ${short(info.end)} · ${info.weeks} weeks`;
   $('pnYear').textContent = String(pnYear);
   document.querySelectorAll('[data-pnterm]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pnterm === pnSeason)));
   document.querySelectorAll('[data-pntab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pntab === pnTab)));
   const on = document.querySelector('[data-pntab][aria-pressed="true"]');   // on a phone the row of sections scrolls: keep the open one in view
   if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
-  const isTl = pnTab === 'timeline';
-  $('planningView').classList.toggle('tl-wide', isTl);
-  $('calTimeline').hidden = !isTl;
-  $('pnBody').hidden = $('pnMore').hidden = isTl;
-  if (isTl) { renderTimeline(); return; }
   const body = $('pnBody');
   body.textContent = '';
   ({ budget: pnBudget, packing: pnPacking, recipes: pnRecipes, projects: pnProjects, personal: pnPersonal })[pnTab](body);
+  if (TimelineMove.pending && (pnTab === 'projects' || pnTab === 'personal')) {
+    body.prepend(el('p', 'pn-note', 'Your old timeline goals move in here once this device has synced.'));
+  }
   body.querySelectorAll('textarea').forEach(pnGrow);
 }
 // after a sync: redraw, but not under someone's fingers
@@ -372,7 +389,7 @@ function pnBudget(body) {
   paint();
 }
 
-// ---------------------------------------------------------------- checklists (packing, personal)
+// ---------------------------------------------------------------- checklists (packing)
 function pnCheckRow(it) {
   const row = el('div', 'pn-item' + (it.done ? ' done' : ''));
   row.append(
@@ -420,12 +437,89 @@ function pnPacking(body) {
   body.append(pnAddRow('packgroup', 'Add a category', name => pnAdd('packgroup', { name })));
 }
 
+// ---------------------------------------------------------------- lines with a date (project steps, personal)
+// s: { id, text, when, done, note, star }; set(key, value) saves one of them
+function pnDatedRow(s, set, onDelete) {
+  const change = (key, v) => { set(key, v); savePlanning(); renderPlanning(); };
+  const wrap = el('div', 'pn-step');
+  const row = el('div', 'pn-item' + (s.done ? ' done' : ''));
+  const when = el('input', 'pn-when' + (s.when ? '' : ' none')); when.type = 'date'; when.value = s.when || '';
+  when.setAttribute('aria-label', `Date: ${s.text}`);
+  when.addEventListener('change', () => change('when', when.value));
+  row.append(pnCheck(s.done, s.text, () => change('done', !s.done)), pnText(s.text, 'Text', v => set('text', v), { required: true }));
+  const noteKey = 'note-' + s.id;
+  const noteOpen = !!s.note || pnOpen.has(noteKey);
+  if (!noteOpen) {
+    const b = pnBtn('Note', () => {
+      pnOpen.add(noteKey);
+      renderPlanning();
+      const n = $('pnBody').querySelector(`[data-pn-note="${CSS.escape(s.id)}"]`);
+      if (n) n.focus();
+    }, 'pn-addnote');
+    b.setAttribute('aria-label', `Add a note: ${s.text}`);
+    row.append(b);
+  }
+  if (s.when || s.star) {
+    const b = pnBtn(s.star ? '★' : '☆', () => change('star', !s.star), 'pn-star');
+    b.title = s.star ? 'Key date: shows in the Calendar' : 'Show in the Calendar as a key date';
+    b.setAttribute('aria-pressed', String(!!s.star));
+    b.setAttribute('aria-label', `Key date in the Calendar: ${s.text}`);
+    row.append(b);
+  }
+  row.append(when, pnDel(s.text, onDelete));
+  wrap.append(row);
+  if (noteOpen) {
+    const n = pnText(s.note, `Note: ${s.text}`, v => set('note', v), { multi: true, cls: 'pn-snote', placeholder: 'Note' });
+    n.dataset.pnNote = s.id;
+    wrap.append(n);
+  }
+  return wrap;
+}
+function pnNewDate() {
+  const when = el('input', 'pn-when'); when.type = 'date';
+  when.setAttribute('aria-label', 'Date (optional)');
+  return when;
+}
+
+let pnNewGroups = [];   // [term, name] of groups added but still empty (a group is only a name on its lines)
 function pnPersonal(body) {
   const items = pnList('personal');
-  if (!items.length) body.append(pnEmpty('Anything for yourself this term: things to try, places to go, people to see.'));
-  const box = el('div', 'pn-list');
-  items.forEach(i => box.append(pnCheckRow(i)));
-  body.append(box, pnAddRow('personal', 'Add to your list', name => pnAdd('personal', { name, done: false })));
+  const mine = pnNewGroups.filter(([term]) => term === pnTermKey()).map(([, name]) => name);
+  const groups = [...new Set([...items.map(i => i.group || ''), ...mine])].filter(Boolean);
+  if (!items.length && !groups.length) body.append(pnEmpty('Anything for yourself this term: things to try, places to go, people to see.'));
+  const add = (key, placeholder, group) => {
+    const when = pnNewDate();
+    return pnAddRow(key, placeholder, name => {
+      const g = group();
+      pnAdd('personal', { name, done: false, ...(g ? { group: g } : {}), ...(when.value ? { when: when.value } : {}) });
+    }, [when]);
+  };
+  const rows = list => list.map(i => pnDatedRow({ ...i, text: i.name },
+    (key, v) => pnSet(i.id, key === 'text' ? 'name' : key, v), () => pnDelete([i.id], `“${i.name}”`)));
+
+  const loose = rows(items.filter(i => !i.group));
+  if (loose.length) { const box = el('div', 'pn-list'); box.append(...loose); body.append(box); }
+  body.append(add('personal', 'Add to your list', () => ''));
+  groups.forEach((first, n) => {
+    let name = first;
+    const list = items.filter(i => i.group === first);
+    const sec = el('section', 'pn-group');
+    const head = el('div', 'pn-ghead');
+    head.append(
+      pnText(name, 'Group name', v => {
+        pnNewGroups.forEach(g => { if (g[0] === pnTermKey() && g[1] === name) g[1] = v; });
+        name = v;
+        list.forEach(i => pnSet(i.id, 'group', v));
+      }, { required: true, cls: 'pn-gname' }),
+      el('span', 'pn-count', list.length ? `${list.filter(i => i.done).length}/${list.length}` : ''),
+      pnDel(name, () => {
+        pnNewGroups = pnNewGroups.filter(g => g[0] !== pnTermKey() || g[1] !== name);
+        if (list.length) pnDelete(list.map(i => i.id), `“${name}”`); else renderPlanning();
+      }));
+    sec.append(head, ...rows(list), add('personal-' + n, 'Add to this group', () => name));
+    body.append(sec);
+  });
+  body.append(pnAddRow('personalgroup', 'Add a group', name => { pnNewGroups.push([pnTermKey(), name]); }));
 }
 
 // ---------------------------------------------------------------- recipes and projects
@@ -480,7 +574,8 @@ function pnProjects(body) {
   const box = el('div', 'pn-list');
   list.forEach(it => {
     const done = it.steps.filter(s => s.done).length;
-    const sub = [it.goal, it.due ? `Finish by ${fmtDue(it.due)}` : ''].filter(Boolean).join(' · ');
+    const old = it.oldSteps || [];
+    const sub = [it.goal, it.due ? `Finish by ${fmtDue(it.due)}` : '', old.length ? `${old.length} from the old timeline` : ''].filter(Boolean).join(' · ');
     const d = pnFold(it, sub, it.steps.length ? `${done}/${it.steps.length}` : '');
     if (it.steps.length && done === it.steps.length) d.classList.add('done');
     const b = el('div', 'pn-fbody');
@@ -490,36 +585,71 @@ function pnProjects(body) {
     top.append(
       pnField('Name', pnText(it.name, 'Project name', v => { pnSet(it.id, 'name', v); d.querySelector('summary b').textContent = v; }, { required: true, cls: 'boxed' })),
       pnField('Finish by', due));
-    b.append(top, pnField('Goal', pnText(it.goal, 'Goal', v => pnSet(it.id, 'goal', v), { placeholder: 'What does finished look like?', cls: 'boxed' })));
+    b.append(top, pnField('Goal', pnText(it.goal, 'Goal', v => pnSet(it.id, 'goal', v), { placeholder: 'What does finished look like?', cls: 'boxed' })),
+      pnField('Notes', pnText(it.note, 'Notes', v => pnSet(it.id, 'note', v), { multi: true, cls: 'boxed' })));
 
     // dated steps in date order, then the undated ones
     const setSteps = fn => { const p = planning.items[it.id]; if (!p) return; p.steps = fn(p.steps); savePlanning(); };
     const setStep = (sid, key, v) => { const s = planning.items[it.id] && planning.items[it.id].steps.find(x => x.id === sid); if (s) { s[key] = v; pnSaveSoon(); } };
     const steps = el('div', 'pn-steps');
     it.steps.slice().sort((x, y) => (x.when || '9999').localeCompare(y.when || '9999')).forEach(s => {
-      const row = el('div', 'pn-item' + (s.done ? ' done' : ''));
-      const when = el('input', 'pn-when' + (s.when ? '' : ' none')); when.type = 'date'; when.value = s.when || '';
-      when.setAttribute('aria-label', `Date: ${s.text}`);
-      when.addEventListener('change', () => { setStep(s.id, 'when', when.value); renderPlanning(); });
-      row.append(
-        pnCheck(s.done, s.text, () => { setStep(s.id, 'done', !s.done); savePlanning(); renderPlanning(); }),
-        pnText(s.text, 'Step', v => setStep(s.id, 'text', v), { required: true }),
-        when,
-        pnDel(s.text, () => {
-          const before = planning.items[it.id].steps;
-          setSteps(l => l.filter(x => x.id !== s.id));
-          renderPlanning();
-          toast(`Deleted “${s.text}”`, 'Undo', () => { setSteps(() => before); renderPlanning(); });
-        }));
-      steps.append(row);
+      steps.append(pnDatedRow(s, (key, v) => setStep(s.id, key, v), () => {
+        const before = planning.items[it.id].steps;
+        setSteps(l => l.filter(x => x.id !== s.id));
+        renderPlanning();
+        toast(`Deleted “${s.text}”`, 'Undo', () => { setSteps(() => before); renderPlanning(); });
+      }));
     });
-    const when = el('input', 'pn-when'); when.type = 'date'; when.setAttribute('aria-label', 'Date for the new step (optional)');
+    const when = pnNewDate();
     steps.append(pnAddRow('step-' + it.id, 'Add a step', text => setSteps(l => [...l, { id: newId(), text, when: when.value, done: false }]), [when]));
-    b.append(steps, pnBtn('Delete project', () => pnDelete([it.id], `“${it.name}”`), 'small danger pn-fdel'));
+    b.append(steps);
+    if (old.length) b.append(pnOldSteps(it));
+    b.append(pnBtn('Delete project', () => pnDelete([it.id], `“${it.name}”`), 'small danger pn-fdel'));
     d.append(b);
     box.append(d);
   });
   body.append(box, pnAddRow('project', 'Add a project', name => { pnOpen.add(pnAdd('project', { name, goal: '', due: '', steps: [] }).id); }));
+}
+
+// Steps only the old timeline had, kept apart from the project's own until you use or delete them
+function pnOldSteps(it) {
+  const box = el('div', 'pn-old');
+  // take these ids out of the old steps, and into the project's own steps if asked
+  const take = (ids, use, what) => {
+    const p = planning.items[it.id];
+    if (!p) return;
+    const before = { steps: p.steps, oldSteps: p.oldSteps };
+    const out = (p.oldSteps || []).filter(s => ids.includes(s.id));
+    p.oldSteps = (p.oldSteps || []).filter(s => !ids.includes(s.id));
+    if (!p.oldSteps.length) delete p.oldSteps;
+    if (use) p.steps = p.steps.concat(out);
+    savePlanning();
+    renderPlanning();
+    toast(what, 'Undo', () => {
+      const q = planning.items[it.id];
+      if (q) { Object.assign(q, before); savePlanning(); renderPlanning(); }
+    });
+  };
+  box.append(el('p', null, 'Only in your old timeline'));
+  it.oldSteps.forEach(s => {
+    const row = el('div', 'pn-item' + (s.done ? ' done' : ''));
+    const text = el('span', 'pn-otext', s.text);
+    if (s.note) text.append(el('small', null, s.note));
+    row.append(text);
+    if (s.when) { const t = el('time', null, `${s.star ? '★ ' : ''}${MO[s.when.slice(5, 7) - 1]} ${+s.when.slice(8)}`); t.dateTime = s.when; row.append(t); }
+    const use = pnBtn('Add', () => take([s.id], true, `Added “${s.text}”`), 'small');
+    use.setAttribute('aria-label', `Add to the steps: ${s.text}`);
+    row.append(use, pnDel(s.text, () => take([s.id], false, `Deleted “${s.text}”`)));
+    box.append(row);
+  });
+  const ids = it.oldSteps.map(s => s.id);
+  if (ids.length > 1) {
+    const btns = el('div', 'tm-btns');
+    btns.append(pnBtn('Add all to the steps', () => take(ids, true, `Added ${ids.length} steps`)),
+      pnBtn('Delete all', () => take(ids, false, `Deleted ${ids.length} old steps`)));
+    box.append(btns);
+  }
+  return box;
 }
 
 // ---------------------------------------------------------------- save to / load from a file
@@ -537,6 +667,7 @@ $('pnFile').addEventListener('change', async () => {
   let items;
   try {
     const d = JSON.parse(await file.text());
+    if (TimelineMove.goalsIn(d)) { TimelineMove.load(TimelineMove.goalsIn(d)); return; }   // goals copied from the old timeline
     if (!isPlainObj(d) || d.app !== 'pomegranate-planning' || !isPlainObj(d.items)) throw new Error('not a plan');
     items = cleanPlanning(d).items;
   } catch (e) { toast("That file isn't a Pomegranate plan"); return; }
@@ -544,10 +675,16 @@ $('pnFile').addEventListener('change', async () => {
   if (!list.length) { toast('That plan is empty'); return; }
   pnFlush();
   const before = { ...planning.items };
-  list.forEach(i => { delete i.u; planning.items[i.id] = i; });
+  list.forEach(i => {
+    delete i.u;
+    const have = planning.items[i.id];
+    if (have && have.oldSteps && !i.oldSteps) i.oldSteps = have.oldSteps;
+    planning.items[i.id] = i;
+  });
+  planning.items = TimelineMove.fold(planning.items) || planning.items;   // moved goals of the same name join the plan's project
   savePlanning();
   const [y, s] = list[0].term.split('-');
-  pnGo({ year: Number(y), season: s, tab: pnTab === 'timeline' ? 'budget' : pnTab });
+  pnGo({ year: Number(y), season: s, tab: pnTab });
   toast(`Loaded the ${pnTermName(list[0].term)} plan`, 'Undo', () => { planning.items = before; savePlanning(); renderPlanning(); });
 });
 
