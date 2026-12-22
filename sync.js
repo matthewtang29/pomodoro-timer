@@ -116,6 +116,11 @@ const Sync = (() => {
     if (!applying || local) { if (kind !== 'days') write(LS.tomb, tomb); schedule(kind === 'days' ? 30000 : 2000); }
   }
   function stampMeta() { if (applying) return; metaU = now(); write(LS.metaU, metaU); dirty.meta = true; schedule(2000); }
+  // The last weekly recap that was closed (recap.js) rides along in the settings doc. It isn't a
+  // change to the goal, so metaU stays as it is, and it only ever moves forward. Before the first
+  // download it waits: queueLocalNewer('meta') sends it then.
+  const recapSeen = () => (typeof Recap !== 'undefined' ? Recap.seen : '');
+  function stampRecap() { if (applying || !firstLoaded.meta) return; dirty.meta = true; schedule(2000); }
 
   function pruneTombs() {
     const cut = now() - TOMB_MAX_AGE;
@@ -469,6 +474,7 @@ const Sync = (() => {
     Object.keys(tomb).forEach(k => { tomb[k] = {}; });
     write(LS.tomb, tomb);
     metaU = 0; write(LS.metaU, 0);   // take the account's goal
+    if (typeof Recap !== 'undefined') Recap.forget();
     ['tasks', 'journal', 'days', 'habits', 'sleep', 'plan', 'planning'].forEach(k => dirty[k].clear()); dirty.meta = false;
     adoptOwnDays = true;   // load this device's study history if this account already has some
     refreshViews();
@@ -527,6 +533,7 @@ const Sync = (() => {
         if (su !== null && (top === null || su > top)) top = su;
         delete data.su;   // the cloud's bookkeeping, not part of the item
         if (kind === 'meta') {
+          if (doc.id === 'settings' && data.recap && typeof Recap !== 'undefined') Recap.setSeen(data.recap);
           if (doc.id === 'settings' && data.u > metaU && data.goal) {
             metaU = data.u; write(LS.metaU, metaU);
             setFocusGoal(Number(data.goal));
@@ -676,7 +683,7 @@ const Sync = (() => {
 
   // After the first download, upload anything this device has that the cloud doesn't (or is older)
   function queueLocalNewer(kind) {
-    if (kind === 'meta') { if (metaU) dirty.meta = true; return; }
+    if (kind === 'meta') { if (metaU || recapSeen()) dirty.meta = true; return; }
     const items = itemsOf(kind);
     for (const [id, item] of Object.entries(items)) {
       if (!(id in remoteU[kind]) || (item.u || 0) > remoteU[kind][id]) dirty[kind].add(id);
@@ -781,7 +788,7 @@ const Sync = (() => {
       if (d) ops.push(['set', ref, { ...clean(d), date, device: deviceId, u: d.u || now() }]);
       else ops.push(['set', ref, { date, device: deviceId, u: dayGone[date] || now(), deleted: true }]);   // a marker, so delta readers hear of it
     });
-    if (dirty.meta) ops.push(['set', col('meta').doc('settings'), { goal: focusGoalMin, u: metaU || now() }]);
+    if (dirty.meta) ops.push(['set', col('meta').doc('settings'), { goal: focusGoalMin, u: metaU || 1, ...(recapSeen() ? { recap: recapSeen() } : {}) }]);
     if (!ops.length) { setState('synced'); return; }
 
     const sent = { tasks: [...dirty.tasks], journal: [...dirty.journal], days: [...dirty.days], habits: [...dirty.habits], sleep: [...dirty.sleep], plan: [...dirty.plan], meta: dirty.meta };
@@ -1043,10 +1050,12 @@ const Sync = (() => {
   }
 
   return {
-    start, stamp, stampMeta, mergedDay, mergeClips, allDayKeys, clearDays, signIn, signOut, flush, deleteCloudData, restoreBackup,
+    start, stamp, stampMeta, stampRecap, mergedDay, mergeClips, allDayKeys, clearDays, signIn, signOut, flush, deleteCloudData, restoreBackup,
     prefetch: () => loadSdk().catch(() => {}),
     _deltaFrom: deltaFrom,   // for sync-tests.html
     get signedIn() { return !!user; },
+    // nothing more to wait for: sync is off here, or the first download is in
+    get settled() { return !read(LS.enabled, false) || (!!user && ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => firstLoaded[k])); },
     get deviceId() { return deviceId; },
     get deviceName() { return deviceName; },
   };

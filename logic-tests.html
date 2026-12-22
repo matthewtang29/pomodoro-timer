@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Pomegranate logic tests</title>
 <!-- Tests for the pure logic in tasks.js (quick-add parser, repeats), score.js (session and daily
-     scores), points.js (daily points and the saved balance), sync.js (merged study days) and journal.js (rating averages), plus a check that the
+     scores), points.js (daily points and the saved balance), recap.js (week totals, word counts and the word cloud), sync.js (merged study days) and journal.js (rating averages), plus a check that the
      built-in timer (localtimer.js) and the cloud alert scheduler (cloud/functions/index.js) follow
      the same phase rules. Runs the real app (index.html and its scripts) in a frame with its own
      in-memory localStorage and service worker stand-ins, so nothing real is read or changed. The
@@ -471,6 +471,111 @@
     eq('the filter button shows the count', g(`$('jOnlyImportant').textContent`), 'Important only (1)');
     g(`jOnlyImportant = false; journal.entries = {}; renderJournalLists()`);
     eq('the filter hides when nothing is starred', g(`$('jOnlyImportant').hidden`), true);
+
+    // ------------------------------------------------------------ recap.js: the weekly recap
+    // the finished week is Mon 8 - Sun 14 June 2026; the one before starts Mon 1 June
+    const wk = m => g(`Recap.weekStats('${m}')`);
+    group('Weekly recap: which week (Monday to Sunday)');
+    eq('Monday, midweek and Sunday belong to the same Monday', g("['2026-06-08', '2026-06-10', '2026-06-14', '2026-06-15'].map(Recap.weekStart)"), ['2026-06-08', '2026-06-08', '2026-06-08', '2026-06-15']);
+    eq('a week across New Year', g("Recap.weekStart('2027-01-02')"), '2026-12-28');
+    eq('today is Wed 17 June: the last finished week starts 8 June', g('Recap.lastWeek()'), '2026-06-08');
+
+    group('Weekly recap: totals');
+    resetAll();
+    r = wk('2026-06-08');
+    eq('an empty week has nothing in it', [r.active, r.focusSec, r.best, r.tasksDone, r.sleepAvg, r.ratingAvg, r.points, r.moods, r.projects, r.habits], [0, 0, null, 0, null, null, 0, [], [], []]);
+    eq('...so there is no pop-up', g('Recap.due()'), null);
+    set(`store.days = ${JSON.stringify({ '2026-06-07': D(9999), '2026-06-08': D(3600), '2026-06-11': D(7200), '2026-06-14': D(1800), '2026-06-15': D(9999) })};
+      tasks.items = ${JSON.stringify([{ ...T('a', 3, '2026-06-08', noonOf(5, 8)), project: 'ECE' }, { ...T('b', 3, '2026-06-20', noonOf(5, 14)), project: 'ECE' },
+        { ...T('c', 1, '2026-06-09', noonOf(5, 9)), project: 'Robot' }, T('d', 1, '2026-06-09', noonOf(5, 9)), T('open', 5, '2026-06-10'), T('before', 5, '2026-06-07', noonOf(5, 7)), T('after', 5, '2026-06-15', noonOf(5, 15))])};
+      habits.items = ${JSON.stringify({ a: H('Gym', { '2026-06-07': 1, '2026-06-08': 1, '2026-06-09': 0, '2026-06-14': 1 }), b: H('Read', { '2026-06-15': 1 }) })};
+      sleepLog.entries = ${JSON.stringify({ '2026-06-08': { bed: '23:00', wake: '07:00' }, '2026-06-09': { bed: '00:00', wake: '06:00' }, '2026-06-15': { bed: '00:00', wake: '01:00' } })};
+      journal.entries = ${JSON.stringify({ '2026-06-08': { rating: 4, ratingHigh: 7, text: 'x', moods: ['tired', 'happy'] }, '2026-06-10': { rating: 8, text: '', moods: ['happy'] }, '2026-06-12': { rating: null, text: 'words' }, '2026-06-15': { rating: 1, text: '' } })};`);
+    r = wk('2026-06-08');
+    eq('focus adds Monday to Sunday only', r.focusSec, 12600);
+    eq('best day', r.best, { k: '2026-06-11', sec: 7200 });
+    eq('tasks finished that week, whenever they were due', [r.tasksDone, r.tasksByDay], [4, [1, 2, 0, 0, 0, 0, 1]]);
+    eq('main projects first, tasks without one left out', r.projects, [{ name: 'ECE', n: 2 }, { name: 'Robot', n: 1 }]);
+    eq('habits: only yes counts, and habits not kept are not listed', r.habits.map(h => [h.name, h.n]), [['Gym', 2]]);
+    eq('the Journal habit: three days', r.journalCount, 3);
+    eq('sleep: average of the logged nights', [r.sleepAvg, r.nightCount], [420, 2]);
+    eq('ratings: a range counts as its midpoint, unrated days are left out', [r.ratingAvg, r.ratedCount], [6.75, 2]);
+    eq('moods, most often first', r.moods, [{ name: 'Happy', n: 2 }, { name: 'Tired', n: 1 }]);
+    eq('points match the daily points', r.points, r.days.reduce((a, k) => a + P(k).total, 0));
+    eq('not a quiet week', r.quiet, false);
+    eq('headline', g("Recap.headline(Recap.weekStats('2026-06-08'))"), ['You focused for 3h 30m and finished 4 tasks', 'Thursday was your best day, with 2h of focus.']);
+    eq('compared with the week before: more, less, same, nothing then', g('[[5, 3], [3, 5], [4, 4], [4, 0], [4, null]].map(([a, b]) => Recap.compare(a, b, String))'), ['+2', 'was 5', 'same', '', '']);
+    set("store.days['2026-05-01'] = { focus: 600, brk: 60, other: 0, blocks: 1, sessions: [] }");
+    near('other devices\' focus time is included (3 May: devB)', wk('2026-04-27').focus[6], 300);
+    resetAll();
+    set(`tasks.items = ${JSON.stringify([T('a', 3, '2026-06-10', noonOf(5, 10))])}`);
+    eq('one small thing: a quiet week, said gently', [wk('2026-06-08').quiet, g("Recap.headline(Recap.weekStats('2026-06-08'))[0]")], [true, 'A quiet week']);
+
+    group('Weekly recap: popping up once');
+    set("Recap.close(); Recap.forget(); servicesStarted = true;");
+    eq('a week with something in it is due', g('Recap.due()'), '2026-06-08');
+    ok('nothing in the way: it may show', g('Recap.canShow()'));
+    set("status = { state: 'PAUSED_FOCUS', src: 'LOCAL' }");
+    eq('not during a session, even a paused one', g('Recap.canShow()'), false);
+    set("status = { state: 'MENU', src: 'LOCAL' }; openQuickAdd();");
+    eq('not over another dialog', g('Recap.canShow()'), false);
+    set("$('qaDialog').close(); $('themeMenu').hidden = false;");
+    eq('not over Settings', g('Recap.canShow()'), false);
+    set("$('themeMenu').hidden = true; document.activeElement.blur(); Recap.check();");
+    eq('it opens on the finished week', w.document.querySelectorAll('dialog.recap[open]').length, 1);
+    eq('...and is not marked as seen until it is closed', g('Recap.seen'), '');
+    set('Recap.close()');
+    await wait(50);
+    eq('closed: seen, and not due again', g('[Recap.seen, Recap.due(), localStorage.getItem("pomodoro-recap-seen")]'), ['2026-06-08', null, '2026-06-08']);
+    eq('an older week coming in from sync changes nothing', g("[Recap.setSeen('2026-06-01'), Recap.setSeen('bad'), Recap.seen]"), [false, false, '2026-06-08']);
+    set("Recap.open('2026-06-03')");
+    ok('a past week opens again, with both arrows', w.document.querySelector('.recap .rc-head p').textContent.includes('Jun 1'));
+    set('Recap.close()');
+    await wait(50);
+    setNow(new Date(2026, 5, 22, 0, 5).getTime());
+    set(`tasks.items = ${JSON.stringify([T('a', 3, '2026-06-17', noonOf(5, 17))])}`);
+    eq('the next Monday the new week is due', g('Recap.due()'), '2026-06-15');
+    setNow(NOW);
+
+    group('Word cloud: counting words');
+    const count = (...texts) => g(`Recap.countWords(${JSON.stringify(texts.map((text, i) => ({ k: `2026-06-${10 + i}`, text })))})`);
+    const pairs = (...texts) => Object.fromEntries(count(...texts).map(x => [x.word, x.count]));
+    eq('filler words and short ones are left out', pairs('I was really at the library today and it was so good, ok'), { library: 1 });
+    eq('plurals join their word', pairs('lecture lecture lectures. Class, classes. Story story stories'), { lecture: 3, class: 2, story: 3 });
+    eq('studied and studying are one word, and so are running and run', pairs('studied studied studying run run running'), { studied: 3, run: 3 });
+    eq('words that only look alike stay apart', pairs('car cars caring physics bus news hoping hopping'), { car: 2, caring: 1, physics: 1, bus: 1, news: 1, hoping: 1, hopping: 1 });
+    eq("apostrophes: straight or curly, 's dropped, contractions are filler", pairs("Mom's mom\u2019s mom don't I\u2019m we'll can\u2019t o'brien"), { mom: 3, "o'brien": 1 });
+    eq('accents: caf\u00e9 and cafe are one word, shown as written most', pairs('Caf\u00e9 cafe\u0301 cafe'), { 'caf\u00e9': 3 });
+    eq('capitals do not matter; course codes count, times and links do not', pairs('ECE150 ece150 10am 2026 https://example.com/robot a@b.com'), { ece150: 2 });
+    eq('the days a word is on, with how often', count('robot robot', 'nothing', 'Robots').find(x => x.word === 'robot').days, [{ k: '2026-06-10', n: 2 }, { k: '2026-06-12', n: 1 }]);
+    eq('nothing written, nothing counted', [count(), count('', '   ', 'the and')], [[], []]);
+
+    group('Word cloud: the picture');
+    const lay = text => g(`Recap.layout(Recap.countWords([{ k: '2026-06-10', text: ${JSON.stringify(text)} }]), s => s.length * 0.58)`);
+    const vocab = 'robot midterm library circuits friends dinner coffee hockey piano train exam essay sister garden bridge winter puzzle guitar market river planet camera ticket jacket window pencil soccer mirror basket candle rocket violin tunnel museum orange silver'.split(' ');
+    const long = vocab.map((x, i) => (x + ' ').repeat(Math.max(1, 9 - i))).join('');
+    const pic = lay(long), its = pic.items;
+    const overlaps = l => l.some((a, i) => l.some((b, j) => j > i && Math.abs(a.x - b.x) < (a.w + b.w) / 2 - 1e-6 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - 1e-6));
+    ok('most of the words fit', its.length >= 30, its.length);
+    eq('no two words overlap', overlaps(its), false);
+    ok('every word is inside the picture', its.every(o => o.x - o.w / 2 >= -0.01 && o.x + o.w / 2 <= pic.width + 0.01 && o.y - o.h / 2 >= -0.01 && o.y + o.h / 2 <= pic.height + 0.01));
+    eq('the most used word is first and the biggest', [its[0].word, its.every((o, i) => !i || o.size < its[0].size)], ['robot', true]);
+    const away = o => g(`Recap.fromCenter(${o.x - its[0].x}, ${o.y - its[0].y})`);
+    ok('a less used word is never bigger or nearer the middle than a more used one', its.every(a => its.every(b => !(a.count > b.count) || (a.size >= b.size && away(a) <= away(b) + 0.01))));
+    eq('the same words give the same picture', canon(lay(long)), canon(pic));
+    eq('...also written in another order', canon(lay(long.trim().split(' ').reverse().join(' '))), canon(pic));
+    const wide = lay('extraordinarilylongword '.repeat(9) + 'tea '.repeat(3) + 'jam');
+    ok('a very long word is shrunk to fit and is still the biggest', wide.items[0].w <= 400 && wide.items.every(o => o.size <= wide.items[0].size), wide.items);
+    resetAll();
+    set("journal.entries = { '2026-06-10': { rating: 5, text: 'Slept in.' } }; Recap.openWords({ kind: 'week', k: '2026-06-10' });");
+    ok('a very short journal gets a note, not a picture', !w.document.querySelector('.recap svg.rc-cloud') && w.document.querySelector('.recap .rc-note').textContent.startsWith('Not enough'));
+    set(`journal.entries = ${JSON.stringify({ '2026-06-10': { rating: 5, text: 'Robot robot <b>library</b> circuits dinner friends' }, '2026-06-12': { rating: 5, text: 'Fixed the robot again' } })}; Recap.openWords({ kind: 'week', k: '2026-06-10' });`);
+    w.document.querySelector('.recap .rc-word').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    eq('tapping a word lists its days, newest first', [...w.document.querySelectorAll('.recap .rc-day b')].map(b => b.textContent), ['Fri, Jun 12', 'Wed, Jun 10 \u00b7 2 times']);
+    ok('journal text is shown as text, never as page code', w.document.querySelector('.recap .rc-worddays').textContent.includes('<b>library</b>'));
+    set('Recap.close()');
+    await wait(50);
+    resetAll();
 
     // ------------------------------------------------------------ timer parity
     // localtimer.js advance() and cloud upcomingAlerts() keep the phase rules separately. Start both

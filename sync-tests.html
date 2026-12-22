@@ -375,6 +375,27 @@
     await wait(5000);
     check('once allowed, the kept item uploads', (ncloud(nid2) || {}).name === 'kept here', ncloud(nid2));
 
+    group('K: closing the weekly recap on one device');
+    {
+      const meta = 'users/A/meta/settings', goalBefore = g('focusGoalMin');
+      g("setFocusGoal(150)");
+      await wait(3500);
+      const u = cloud(meta).u;
+      g("Recap.open('2099-06-01'); Recap.close()");
+      await wait(3500);
+      check('closing it here goes up with the settings', cloud(meta).recap === '2099-06-01', cloud(meta));
+      check('...and does not count as a change to the focus goal', cloud(meta).goal === 150 && cloud(meta).u === u, cloud(meta));
+      other.set(meta, { goal: 150, u, recap: '2099-06-08' });
+      await wait(300);
+      check('closed on another device: seen here too', g('Recap.seen') === '2099-06-08', g('Recap.seen'));
+      other.set(meta, { goal: 180, u: u + 5000 });
+      await wait(300);
+      check('settings from an older copy of the app (no recap): the goal is taken, the recap stays seen', g('focusGoalMin') === 180 && g('Recap.seen') === '2099-06-08', [g('focusGoalMin'), g('Recap.seen')]);
+      check('the first download is in', g('Sync.settled') === true);
+      g(`setFocusGoal(${goalBefore})`);
+      await wait(3500);
+    }
+
     group('D: a listener error');
     failListeners();
     await wait(100);
