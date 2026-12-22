@@ -1696,3 +1696,41 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition: none !important; animation: none !important; }
 }
+
+/* ======================================================= top of the installed desktop app */
+/* theme.js colors the title bar like the page (--bg), so it doesn't read as a separate strip. */
+.title-drag { display: none; }
+
+/* with the normal title bar: it already shows the logo and name, so the sidebar doesn't repeat
+   them, and "Add task" lines up with the page's heading */
+@media (display-mode: standalone) and (hover: hover) and (pointer: fine) and (min-width: 721px) {
+  .brand { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); }
+  .content { padding-top: 20px; }
+}
+
+/* with the title bar hidden (the small arrow next to the window buttons): the app runs to the top
+   of the window. The browser says how much room its buttons take (titlebar-area-*). Everything
+   clickable starts below that height; the logo and the empty strip beside it drag the window. */
+@media (display-mode: window-controls-overlay) {
+  :root { --tb-x: env(titlebar-area-x, 0px); --tb-h: env(titlebar-area-height, 33px); }
+  html { scroll-padding-top: var(--tb-h); }
+  .title-drag {
+    display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--tb-h); z-index: 1001;
+    background: var(--bg); -webkit-app-region: drag; app-region: drag;
+  }
+  dialog { -webkit-app-region: no-drag; app-region: no-drag; }
+  .content { padding-top: calc(var(--tb-h) + 20px); }
+  .theme-menu { padding-top: calc(var(--tb-h) + 20px); }
+  .qa-dialog { margin-top: max(14vh, calc(var(--tb-h) + 8px)); }
+}
+@media (display-mode: window-controls-overlay) and (min-width: 721px) {
+  .title-drag { left: 264px; }   /* beside the sidebar, which has its own top row */
+  body:has(> .theme-menu:not([hidden])) .title-drag { left: 0; }   /* Settings covers the sidebar */
+  .side { padding-top: 0; }
+  .brand {
+    position: sticky; top: 0; z-index: 1; flex: none; height: var(--tb-h); margin: 0 -12px 4px; padding: 0 22px 0 max(22px, calc(var(--tb-x) + 8px));
+    background: var(--side); -webkit-app-region: drag; app-region: drag;
+  }
+  .brand-mark { width: 20px; height: 20px; }
+  .brand h1 { font-size: 15px; }
+}
