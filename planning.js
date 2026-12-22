@@ -300,6 +300,17 @@ function refreshPlanning() {
 
 // ---------------------------------------------------------------- budget
 function pnLineTotal(it, info) { return it.amount * (it.every === 'week' ? info.weeks : it.every === 'month' ? info.months : 1); }
+// How much of the budget each line eats up. share: 0.25 = a quarter of the total budget, or of
+// everything planned while no total is set (of: 'budget' | 'plan').
+function pnShares(items, info) {
+  const rows = items.map(it => ({ id: it.id, name: it.name, total: pnLineTotal(it, info) }));
+  const planned = rows.reduce((n, r) => n + r.total, 0);
+  const base = info.total > 0 ? info.total : planned;
+  rows.forEach(r => { r.share = base > 0 ? Math.max(0, r.total / base) : 0; });
+  return { planned, of: info.total > 0 ? 'budget' : 'plan', rows };
+}
+const pnPct = share => (share > 0 && share < .01 ? '<1%' : Math.round(share * 100) + '%');
+const PN_SHADES = 4;   // --pn-s1 to --pn-s4 in style.css: a line and its part of the top bar share one
 
 function pnBudget(body) {
   const info = pnTermInfo();
@@ -310,42 +321,58 @@ function pnBudget(body) {
   stat('Total budget', pnMoneyBox(info.total, 'Total budget', n => { pnSetTerm('total', n); paint(); }));
   const planned = stat('Planned', el('b'));
   const left = stat('Left over', el('b'));
-  const meter = el('div', 'pn-meter'); const fill = el('i'); meter.append(fill);
+  const meter = el('div', 'pn-meter'); meter.setAttribute('role', 'img');
+  const past = el('span', 'pn-past');   // covers the part of the bar past the budget
   const note = el('p', 'pn-note');
 
   const table = el('div', 'pn-budget');
-  const totals = new Map();
-  lines.forEach(it => {
+  const cells = new Map();
+  lines.forEach((it, n) => {
     const row = el('div', 'pn-line');
+    const shade = `var(--pn-s${n % PN_SHADES + 1})`;
     const every = pnEverySelect(it.every, `How often: ${it.name}`);
     every.addEventListener('change', () => { pnSet(it.id, 'every', every.value); paint(); });
     const tot = el('span', 'pn-ltotal');
-    totals.set(it.id, tot);
+    const pct = el('span', 'pn-pct'); pct.setAttribute('aria-hidden', 'true');   // the line's label says it
+    const bar = el('div', 'pn-share'); bar.setAttribute('role', 'img');
+    const fill = el('i'); fill.style.background = shade; bar.append(fill);
+    const part = el('i'); part.style.background = shade; meter.append(part);
+    cells.set(it.id, { tot, pct, bar, fill, part });
     row.append(
-      pnText(it.name, 'Category', v => pnSet(it.id, 'name', v), { required: true, cls: 'pn-name' }),
+      pnText(it.name, 'Category', v => { pnSet(it.id, 'name', v); paint(); }, { required: true, cls: 'pn-name' }),
       pnMoneyBox(it.amount, `Amount: ${it.name}`, n => { pnSet(it.id, 'amount', n); paint(); }),
-      every, tot,
-      pnDel(it.name, () => pnDelete([it.id], `“${it.name}”`)));
+      every, tot, pct,
+      pnDel(it.name, () => pnDelete([it.id], `“${it.name}”`)), bar);
     table.append(row);
   });
+  meter.append(past);
 
   // the sums update as you type, without redrawing the boxes
   function paint() {
     const now = pnTermInfo();
-    let p = 0;
-    pnList('budget').forEach(it => {
-      const t = pnLineTotal(it, now);
-      p += t;
-      const cell = totals.get(it.id);
-      if (cell) cell.textContent = pnMoney(t);
+    const { planned: p, of, rows } = pnShares(pnList('budget'), now);
+    const ofWhat = of === 'budget' ? 'of your total budget' : 'of what is planned';
+    const full = Math.max(now.total, p);   // the whole top bar: the budget, or the plan once it is over
+    rows.forEach(r => {
+      const c = cells.get(r.id);
+      if (!c) return;
+      c.tot.textContent = pnMoney(r.total);
+      c.pct.textContent = pnPct(r.share);
+      c.pct.title = `${pnPct(r.share)} ${ofWhat}`;
+      c.bar.setAttribute('aria-label', `${r.name}: ${pnPct(r.share)} ${ofWhat}`);
+      c.fill.hidden = c.part.hidden = !(r.share > 0);
+      c.fill.style.width = Math.min(100, r.share * 100) + '%';
+      c.part.style.width = (full ? r.total / full * 100 : 0) + '%';
+      c.part.title = `${r.name}: ${pnPct(r.share)}`;
     });
     const rest = now.total - p;
     planned.textContent = pnMoney(p);
     left.textContent = pnMoney(rest);
     left.classList.toggle('over', rest < 0);
-    fill.style.width = (now.total ? Math.min(100, p / now.total * 100) : 0) + '%';
-    fill.classList.toggle('over', rest < 0);
-    note.textContent = !now.total ? 'Type your total budget for the term above.'
+    past.hidden = !(now.total && rest < 0);
+    past.style.width = past.hidden ? '0' : -rest / p * 100 + '%';
+    meter.setAttribute('aria-label', now.total ? `${pnMoney(p)} planned of a ${pnMoney(now.total)} budget (${pnPct(p / now.total)})` : `${pnMoney(p)} planned, no total budget set`);
+    note.textContent = !now.total ? 'Type your total budget for the term above.' + (p ? ' Until then, each percentage is a share of what you have planned.' : '')
       : rest < 0 ? `This plan is ${pnMoney(-rest)} over your budget.`
       : `That leaves about ${pnMoney(Math.floor(rest / now.weeks))} a week for anything not listed.`;
   }

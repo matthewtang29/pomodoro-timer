@@ -248,6 +248,52 @@
     ok('so does the text of "Copy all goals" saved to a file', !!items()['tl-g1'] && !!items()['tl-w-boat-2031-winter'], Object.keys(items()));
     [...$('tlMoved').querySelectorAll('button')].find(b => b.textContent === 'Undo').click();
     eq('  with Undo', items(), {});
+
+    // ------------------------------------------------------------ planning.js: budget shares (made-up numbers)
+    group('Planning: how much of the budget each category eats up');
+    {
+      const line = (id, amount, every) => ({ id, name: id, amount, every });
+      const shares = (list, total) => g(`pnShares(${JSON.stringify(list)}, { total: ${total}, weeks: 10, months: 4 })`);
+      const pcts = r => r.rows.map(x => g(`pnPct(${x.share})`));
+      const plan = [line('rent', 100, 'month'), line('food', 20, 'week'), line('trip', 50, 'once'), line('none', 0, 'week')];
+      let r = shares(plan, 1000);
+      eq('monthly, weekly, one-time and $0 lines, as shares of the total budget', [r.of, r.planned, r.rows.map(x => x.share)], ['budget', 650, [.4, .2, .05, 0]]);
+      eq('  as percentages', pcts(r), ['40%', '20%', '5%', '0%']);
+      r = shares(plan, 0);
+      eq('no total budget: shares of what is planned, adding up to 1', [r.of, pcts(r), Math.round(r.rows.reduce((n, x) => n + x.share, 0) * 1e9) / 1e9], ['plan', ['62%', '31%', '8%', '0%'], 1]);
+      eq('over budget: the real share, past 100%', pcts(shares(plan, 200)), ['200%', '100%', '25%', '0%']);
+      eq('a tiny share is "<1%", not "0%"', pcts(shares([line('pen', 2, 'once')], 1000)), ['<1%']);
+      eq('nothing planned and no total: 0%, not NaN', pcts(shares([line('none', 0, 'once')], 0)), ['0%']);
+      eq('no lines at all', shares([], 0), { planned: 0, of: 'plan', rows: [] });
+
+      // on the page
+      g(`planning.items = {}; pnGo({ year: 2031, season: 'winter', tab: 'budget' }); pnSetTerm('total', 1000);
+         pnAdd('budget', { name: 'Rent', amount: 100, every: 'month' }); pnAdd('budget', { name: 'Trip', amount: 50, every: 'once' }); showTab('planning'); renderPlanning()`);
+      const row = n => $('pnBody').querySelectorAll('.pn-line')[n];
+      const shown = n => [row(n).querySelector('.pn-pct').textContent, row(n).querySelector('.pn-share i').style.width, row(n).querySelector('.pn-share').getAttribute('aria-label')];
+      const type = (box, v) => { box.value = v; box.dispatchEvent(new w.Event('input', { bubbles: true })); };
+      eq('each row has its percentage, line and label', [shown(0), shown(1)], [['40%', '40%', 'Rent: 40% of your total budget'], ['5%', '5%', 'Trip: 5% of your total budget']]);
+      const box = row(1).querySelector('.pn-money input');
+      box.focus(); type(box, '2500'); box.setSelectionRange(2, 2);
+      type(box, '250');
+      box.setSelectionRange(2, 2);
+      eq('typing an amount updates its line', shown(1), ['25%', '25%', 'Trip: 25% of your total budget']);
+      ok('  in the same box, with the cursor kept', box.isConnected && $('pnBody').contains(box) && box.selectionStart === 2, box.selectionStart);
+      const every = row(0).querySelector('.pn-every');
+      every.value = 'once'; every.dispatchEvent(new w.Event('change'));
+      eq('so does how often', shown(0)[0], '10%');
+      const total = $('pnBody').querySelector('.pn-sum input');
+      type(total, '200');
+      eq('a smaller total: past 100% the line stays full', shown(1).slice(0, 2), ['125%', '100%']);
+      ok('  and the top bar shows the part over budget', !$('pnBody').querySelector('.pn-past').hidden);
+      type(total, '');
+      eq('no total: shares of what is planned', shown(1)[2], 'Trip: 71% of what is planned');
+      ok('  and the note says so', /share of what you have planned/.test($('pnBody').querySelector('.pn-note').textContent));
+      type(row(1).querySelector('.pn-money input'), '0');
+      ok('a $0 line has no fill', row(1).querySelector('.pn-share i').hidden);
+      box.blur();   // an open text box keeps the weekly recap away, tested below
+      g("planning.items = {}; savePlanning()");
+    }
     g("showTab('timer')");
 
     // ------------------------------------------------------------ tasks.js: parseQuickAdd
