@@ -7,15 +7,20 @@ const THEME_KEY = 'pomodoro-theme';
 let theme = { mode: 'system' };
 try { theme.mode = JSON.parse(localStorage.getItem(THEME_KEY) || '{}').mode || 'system'; } catch (e) {}
 
+// the installed app on a computer (a phone has no mouse), with or without its title bar
+const DESKTOP_APP = window.matchMedia('(display-mode: standalone) and (hover: hover) and (pointer: fine), (display-mode: window-controls-overlay)');
+
 function applyTheme() {
   const root = document.documentElement;
   if (theme.mode === 'light' || theme.mode === 'dark') root.dataset.theme = theme.mode;
   else delete root.dataset.theme;
   // clear any accent color left over from the old color picker
   ['--accent', '--focus', '--accent-text'].forEach(p => root.style.removeProperty(p));
-  // title bar color of the installed app: matches the sidebar
+  // title bar color: the page's own background in the installed desktop app and the small hotkey
+  // windows, so the bar blends in; the sidebar's shade everywhere else (phones, browser tabs)
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = getComputedStyle(root).getPropertyValue('--side').trim() || '#252525';
+  const shade = DESKTOP_APP.matches || root.matches('.popup, .popup-timer') ? '--bg' : '--side';
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue(shade).trim() || '#252525';
   paintThemeMenu();
 }
 
@@ -50,3 +55,5 @@ $('themeClose').addEventListener('click', () => { setThemeMenu(false); $('themeB
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('themeMenu').hidden) { setThemeMenu(false); $('themeBtn').focus(); } });
 
 applyTheme();
+// Windows switched between light and dark while the app is open: recolor the title bar too
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);

@@ -6,9 +6,10 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "background_color": "#fafaf7",
-  "theme_color": "#fafaf7",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "icons/icon-192.png?v=4",
