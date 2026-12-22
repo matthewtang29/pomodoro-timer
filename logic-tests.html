@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Pomegranate logic tests</title>
 <!-- Tests for the pure logic in tasks.js (quick-add parser, repeats), score.js (session and daily
-     scores), points.js (daily points and the saved balance), sync.js (merged study days) and journal.js (rating averages), plus a check that the
+     scores), points.js (daily points and the saved balance), timelinemove.js (old timeline goals into Planning), sync.js (merged study days) and journal.js (rating averages), plus a check that the
      built-in timer (localtimer.js) and the cloud alert scheduler (cloud/functions/index.js) follow
      the same phase rules. Runs the real app (index.html and its scripts) in a frame with its own
      in-memory localStorage and service worker stand-ins, so nothing real is read or changed. The
@@ -57,6 +57,26 @@
   function ok(name, cond, info) { record(name, !!cond, info === undefined ? 'false' : canon(info)); }
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
+  // ---------------------------------------------------------------- old timeline goals (made up)
+  const OLD_GOALS = [
+    { id: 'w', year: 2031, section: 'lock', title: 'Winter term', sub: 'Build things', from: 0, to: 3, areas: [
+      { id: 'w-kite', title: 'Kite', sub: 'Flies by Feb', items: [
+        { id: 'k1', text: 'Cut the frame', when: 'Jan 9', note: 'Use ash wood.', done: true },
+        { id: 'k2', text: 'First flight', when: 'Early Feb', star: true },
+        { id: 'k3', text: 'Practice', when: 'Weekly' }] },
+      { id: 'w-boat', title: ' toy  BOAT ', sub: 'Old line', items: [
+        { id: 'b1', text: 'Paint the hull', when: 'Feb 2', done: true, note: 'Two coats.' },
+        { id: 'b2', text: 'Carve a mast', when: 'Mar 3', note: 'From the old plan.' }],
+        children: [{ id: 'w-sail', title: 'Sail', items: [{ id: 's1', text: 'Sew it' }] }] }] },
+    { id: 'sp', year: 2031, title: 'Spring term', sub: 'Rest', from: 4, to: 7, areas: [], items: [] },
+    { id: 'gm', year: 2031, section: 'growth', title: 'Jan', from: 0, to: 0, items: [{ id: 'g1', text: 'Run 5 km', when: 'Jan 31' }] },
+    { id: 'rl', year: 2031, section: 'rel', title: 'Big days', from: 1, to: 4, items: [
+      { id: 'r1', text: 'Picnic', when: 'Feb 20', star: true }, { id: 'r2', text: 'Concert', when: 'May 6' }] },
+    { id: 'rd', year: 2031, section: 'growth', title: 'Read more', sub: 'Novels', from: 2, to: 4 },
+  ];
+  const OWN_PROJECT = { id: 'mine', term: '2031-winter', type: 'project', name: 'Toy boat', order: 4, goal: 'New line', due: '2031-04-01', done: false,
+    steps: [{ id: 'n1', text: 'paint the hull', when: '2031-02-09', done: false }, { id: 'n2', text: 'Launch', when: '', done: false }] };
+
   // ---------------------------------------------------------------- stand-ins inside the frame
   // Called by a script injected at the top of the frame's <head>, before any app script.
   let fakeNow = 0;
@@ -97,6 +117,13 @@
       thisdev: { '2026-05-03': { focus: 99999, brk: 0, other: 0, blocks: 9, sessions: [] } },     // never counted: that's this device
     }));
 
+    // goals left in the old year timeline, and a plan that already has one of its projects:
+    // timelinemove.js moves them when the app starts (made-up data)
+    w.localStorage.setItem('pomegranate-goals', JSON.stringify(OLD_GOALS));
+    w.localStorage.setItem('pomegranate-tl-section', 'growth');
+    w.localStorage.setItem('pomodoro-planning-ui', JSON.stringify({ year: 2031, season: 'winter', tab: 'timeline' }));
+    w.localStorage.setItem('pomodoro-planning-v1', JSON.stringify({ items: { mine: OWN_PROJECT } }));
+
     // The clock: "now" is Wed 17 Jun 2026 12:00 (local time) and only moves when a test moves it.
     fakeNow = new w.Date(2026, 5, 17, 12, 0).getTime();
     setNow = ms => { fakeNow = ms; };
@@ -128,6 +155,100 @@
     group('Setup');
     eq('clock is pinned to Wed 17 Jun 2026', g("[todayKey(), new Date().getDay()]"), ['2026-06-17', 3]);
     ok('frame uses its own in-memory localStorage', w.localStorage !== window.localStorage);
+
+    // ------------------------------------------------------------ timelinemove.js: old timeline goals -> Planning
+    const items = () => g('planning').items;
+    const TM = g('TimelineMove');
+    const stepTexts = p => p.steps.map(s => s.text);
+    group('Old timeline goals: moved once when the app starts');
+    eq('the old goals are gone from their key, an untouched copy is kept', [w.localStorage.getItem('pomegranate-goals'), w.localStorage.getItem('pomegranate-goals-backup')], [null, JSON.stringify(OLD_GOALS)]);
+    eq('and saved in Planning', Object.keys(JSON.parse(w.localStorage.getItem('pomodoro-planning-v1')).items).sort(), Object.keys(items()).sort());
+    ok('one message says where they went', !!$('tlMoved') && /Winter 2031, Projects: Winter term, Kite/.test($('tlMoved').textContent) && /Spring 2031, Personal/.test($('tlMoved').textContent), $('tlMoved') && $('tlMoved').textContent);
+    eq('a saved "timeline" section opens Budget', g('pnTab'), 'budget');
+    ok('no Timeline tab', ![...w.document.querySelectorAll('[data-pntab]')].some(b => b.dataset.pntab === 'timeline'));
+    const kite = items()['tl-w-kite-2031-winter'];
+    eq('a Locking in area is a project: name, goal, term', [kite.type, kite.name, kite.goal, kite.term], ['project', 'Kite', 'Flies by Feb', '2031-winter']);
+    eq('  steps keep text, date, note, done and star; loose wording stays as a note', kite.steps, [
+      { id: 'k1', text: 'Cut the frame', when: '2031-01-09', done: true, note: 'Use ash wood.' },
+      { id: 'k2', text: 'First flight', when: '2031-02-05', done: false, note: 'When: Early Feb', star: true },
+      { id: 'k3', text: 'Practice', when: '', done: false, note: 'When: Weekly' }]);
+    eq('the goal itself stays, with its subtitle', ['tl-w-2031-winter', 'tl-sp-2031-spring'].map(i => [items()[i].name, items()[i].goal]), [['Winter term', 'Build things'], ['Spring term', 'Rest']]);
+    eq('a sub-area is its own project', stepTexts(items()['tl-w-sail-2031-winter']), ['Sew it']);
+
+    group('Old timeline goals: a project of the same name wins');
+    const boat = items().mine;
+    ok('no second one', !items()['tl-w-boat-2031-winter']);
+    eq('its name, goal, date and steps stay', [boat.name, boat.goal, boat.due, stepTexts(boat), boat.steps[0].when], ['Toy boat', 'New line', '2031-04-01', ['paint the hull', 'Launch'], '2031-02-09']);
+    eq('the old done mark, note and date come along', [boat.steps[0].done, boat.steps[0].note], [true, 'Old timeline date: Feb 2\nTwo coats.']);
+    ok('the old subtitle is kept in its notes', /Old timeline: Old line/.test(boat.note), boat.note);
+    eq('a step only the old goal had is kept apart', boat.oldSteps, [{ id: 'b2', text: 'Carve a mast', when: '2031-03-03', done: false, note: 'From the old plan.' }]);
+
+    group('Old timeline goals: Personal');
+    const line = id => { const i = items()[id]; return i && [i.type, i.term, i.name, i.when, i.group]; };
+    eq('growth and relationship steps become lines, grouped, in the term of their date', ['tl-g1', 'tl-r1', 'tl-r2'].map(line), [
+      ['personal', '2031-winter', 'Run 5 km', '2031-01-31', 'Personal growth · Jan'],
+      ['personal', '2031-winter', 'Picnic', '2031-02-20', 'Relationship · Big days'],
+      ['personal', '2031-spring', 'Concert', '2031-05-06', 'Relationship · Big days']]);
+    eq('a goal with no steps is a line itself, in each term it covers', ['winter', 'spring'].map(t => { const i = items()['tl-rd-2031-' + t]; return i && [i.name, i.note, i.group]; }),
+      [0, 1].map(() => ['Read more', 'Novels\nPlanned for Mar – May', 'Personal growth']));
+    eq('starred ones are the Calendar key dates', [...g('pnKeyDays()')].sort(), [['2031-02-05', ['First flight']], ['2031-02-20', ['Picnic']]]);
+
+    group('Old timeline goals: on the page');
+    $('tlMoved').remove();
+    g("pnGo({ year: 2031, season: 'winter', tab: 'projects' }); showTab('planning')");
+    ok('the old step shows inside the project', /Only in your old timeline/.test($('pnBody').textContent) && /Carve a mast/.test($('pnBody').textContent));
+    [...$('pnBody').querySelectorAll('.pn-old button')].find(b => b.textContent === 'Add').click();
+    eq('Add moves it into the steps', [stepTexts(items().mine), 'oldSteps' in items().mine], [['paint the hull', 'Launch', 'Carve a mast'], false]);
+    g("pnGo({ tab: 'personal' })");
+    eq('Personal shows its groups', [...$('pnBody').querySelectorAll('.pn-gname')].map(t => t.value).sort(), ['Personal growth', 'Personal growth · Jan', 'Relationship · Big days']);
+    const gname = [...$('pnBody').querySelectorAll('.pn-gname')].find(t => t.value === 'Relationship · Big days');
+    gname.value = 'Us'; gname.dispatchEvent(new w.Event('input'));
+    eq('renaming a group renames it on its lines', items()['tl-r1'].group, 'Us');
+    g("showTab('calendar'); calMonth = new Date(2031, 1, 1); setCalView('month')");
+    ok('Month shows key dates', [...$('calGrid').querySelectorAll('.c-key')].map(e => e.textContent).join() === 'First flight,Picnic', [...$('calGrid').querySelectorAll('.c-key')].map(e => e.textContent));
+    g("setCalView('year')");
+    eq('Year does too', $('calYear').querySelectorAll('.cy-day.key').length, 2);
+    g("setCalView('month')");
+
+    group('Old timeline goals: again, elsewhere, or from a file');
+    const plain = o => JSON.parse(JSON.stringify(o));
+    const two = TM.move(OLD_GOALS, { mine: OWN_PROJECT });
+    const again = TM.move(OLD_GOALS, two.items);
+    eq('running it twice changes nothing', again.items, two.items);
+    eq('  and adds nothing', again.report.added.length, 0);
+    const edited = plain(two.items);
+    edited['tl-w-kite-2031-winter'].name = 'Big kite'; edited['tl-w-kite-2031-winter'].goal = 'Mine'; edited['tl-w-kite-2031-winter'].steps[0].text = 'Cut it';
+    eq('a second device never overwrites what was changed since', TM.move(OLD_GOALS, edited).items, edited);
+    const gone = TM.move(OLD_GOALS, {}, id => id === 'tl-g1');
+    ok('one deleted on another device stays deleted, and is named', !gone.items['tl-g1'] && gone.report.deleted.length === 1 && TM.describe(gone.report).rows.some(r => /deleted.*Run 5 km/.test(r)), TM.describe(gone.report).rows);
+    const alone = TM.move(OLD_GOALS, {}).items;
+    const folded = TM.fold({ ...alone, mine: OWN_PROJECT });
+    ok('a plan loaded after the move: the same-named project joins it', !folded['tl-w-boat-2031-winter'] && folded.mine.oldSteps.length === 1 && folded.mine.steps[0].done, folded.mine);
+    eq('dates read', ['Jan 17', 'jan 17th', 'Mid-May', 'May–Jun', 'Late Apr', 'Feb 31', 'Weekly', '', 'Jan 4-6', 'Mar 2 2032'].map(s => { const r = TM.parseWhen(s, 2031); return [r.date, r.exact]; }),
+      [['2031-01-17', true], ['2031-01-17', true], ['2031-05-15', false], ['2031-05-15', false], ['2031-04-25', false], ['', false], ['', false], ['', true], ['2031-01-04', false], ['2032-03-02', true]]);
+    const odd = TM.move([{ title: 'No ids', from: 8, to: 11, year: 2031, items: [{ text: 'a', when: 'Sep 1' }, { text: 'b' }] }, { section: 'rel' }, null, 'x'], {}).items;
+    ok('missing ids and fields are filled in, with ids sync accepts', Object.keys(odd).length === 2 && Object.values(odd).every(i => g('pnItemOk')(i.id, i)), odd);
+    const span = TM.move([{ id: 'l', year: 2031, title: 'Garden', from: 2, to: 5, areas: [{ id: 'la', title: 'Beds', items: [{ id: 'x', text: 'dig', when: 'Apr 2' }, { id: 'y', text: 'plant', when: 'May 2' }] }] }], {}).items;
+    eq('a goal across two terms: its steps go to the term of their date', ['winter', 'spring'].map(t => [stepTexts(span[`tl-la-2031-${t}`]), span[`tl-la-2031-${t}`].note, span[`tl-l-2031-${t}`].note]),
+      [[['dig'], 'Part of “Garden”', 'Planned for Mar – Jun'], [['plant'], 'Part of “Garden”', 'Planned for Mar – Jun']]);
+
+    const restoreFile = async data => {
+      const dt = new w.DataTransfer();
+      dt.items.add(new w.File([JSON.stringify(data)], 'backup.json', { type: 'application/json' }));
+      if ($('tlMoved')) $('tlMoved').remove();
+      $('restoreFile').files = dt.files;
+      $('restoreFile').dispatchEvent(new w.Event('change'));
+      for (let i = 0; i < 100 && !$('tlMoved'); i++) await wait(50);   // reading the file takes a moment
+    };
+    g("planning.items = {}; savePlanning()");
+    await restoreFile({ app: 'pomodoro', version: 1, analytics: { v: 1, days: {} }, planning: { items: { mine: OWN_PROJECT } }, goals: OLD_GOALS });
+    ok('a backup holding timeline goals restores them into Planning', !!items()['tl-g1'] && items().mine.oldSteps.length === 1 && !!$('tlMoved'), Object.keys(items()));
+    g("planning.items = {}; savePlanning()");
+    await restoreFile(OLD_GOALS);
+    ok('so does the text of "Copy all goals" saved to a file', !!items()['tl-g1'] && !!items()['tl-w-boat-2031-winter'], Object.keys(items()));
+    [...$('tlMoved').querySelectorAll('button')].find(b => b.textContent === 'Undo').click();
+    eq('  with Undo', items(), {});
+    g("showTab('timer')");
 
     // ------------------------------------------------------------ tasks.js: parseQuickAdd
     const parse = text => g(`parseQuickAdd(${JSON.stringify(text)})`);

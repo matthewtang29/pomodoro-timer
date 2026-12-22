@@ -270,6 +270,7 @@ $('restoreFile').addEventListener('change', async () => {
   let data;
   try {
     data = JSON.parse(await file.text());
+    if (Array.isArray(data) && TimelineMove.goalsIn(data)) { TimelineMove.load(data); return; }   // "Copy all goals" from the old timeline
     if (!isPlainObj(data) || data.app !== 'pomodoro' || !isPlainObj(data.analytics) || !isPlainObj(data.analytics.days)) throw new Error('not a backup');
     // drop malformed items now, before they reach either the replace or the merge path
     cleanStore(data.analytics);
@@ -311,6 +312,7 @@ $('restoreFile').addEventListener('change', async () => {
     if (typeof JournalVideo !== 'undefined') JournalVideo.reattach();
     refreshView();
     showStorageUsed();
+    if (TimelineMove.goalsIn(data)) TimelineMove.load(data.goals, true);   // the old timeline's goals (timelinemove.js)
     toast(n ? `Backup merged: ${n.added} added, ${n.updated} updated, ${n.kept} already newer here` : 'Backup restored');
   } catch (e) {
     toast('Restore failed: ' + (e.message || e));

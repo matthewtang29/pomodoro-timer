@@ -484,6 +484,7 @@ const Sync = (() => {
     if (typeof Push !== 'undefined') Push.onAuth(null, null);
     if (typeof ClaudeStatus !== 'undefined') ClaudeStatus.onAuth(null, null);
     setState('off');
+    TimelineMove.run(true);   // a sign-in that ran out: don't wait for the account's plans
   }
 
   // ---------------------------------------------------------------- journal video clips
@@ -657,6 +658,7 @@ const Sync = (() => {
         });
       }
     }
+    if (kind === 'planning' && fromServer) TimelineMove.synced();   // the account's plans are here (timelinemove.js)
     if (changed) refreshViews();
   }
 
@@ -713,7 +715,7 @@ const Sync = (() => {
   // its whole batch. Kept apart, tasks and the rest sync as usual and planning stays on this device
   // (still marked as changed), then uploads the first time the app opens after the rule is there.
   let planningOff = false, planningBusy = null;
-  function planningDenied() { planningOff = true; }
+  function planningDenied() { planningOff = true; TimelineMove.run(true); }   // plans stay on this device for now: nothing to wait for
   async function flushPlanning() {
     if (!user || planningOff || !firstLoaded.planning) return;
     if (planningBusy) return planningBusy;
@@ -1047,6 +1049,8 @@ const Sync = (() => {
     prefetch: () => loadSdk().catch(() => {}),
     _deltaFrom: deltaFrom,   // for sync-tests.html
     get signedIn() { return !!user; },
+    get enabled() { return !!read(LS.enabled, false); },   // signed in, or will be once the SDK has loaded
+    isDeleted: (kind, id) => !!(tomb[kind] && tomb[kind][id]),
     get deviceId() { return deviceId; },
     get deviceName() { return deviceName; },
   };

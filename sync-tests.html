@@ -375,6 +375,27 @@
     await wait(5000);
     check('once allowed, the kept item uploads', (ncloud(nid2) || {}).name === 'kept here', ncloud(nid2));
 
+    group('J2: old timeline goals wait for the account, then move');
+    // this device still has goals; the account has a same-named project (newer) and one moved goal deleted elsewhere
+    other.set('users/A/planning/own', { term: '2031-winter', type: 'project', name: 'Kite', goal: 'Mine', order: 1, steps: [{ id: 'z', text: 'cut the frame', when: '', done: false }], u: Date.now() - 5000 });
+    other.set('users/A/planning/tl-p2', { deleted: true, u: Date.now() - 4000 });
+    await wait(500);
+    await Sync.signOut(); await wait(500);
+    g("delete planning.items.own; localStorage.setItem('pomodoro-planning-v1', JSON.stringify(planning))");   // as if this device had never seen it
+    w.localStorage.setItem('pomodoro-sync-delta-planning', 'null');
+    w.localStorage.setItem('pomegranate-goals', JSON.stringify([
+      { id: 'k', year: 2031, section: 'lock', title: 'Winter term', from: 0, to: 3, areas: [{ id: 'ka', title: 'Kite', items: [{ id: 'k1', text: 'Cut the frame', done: true }, { id: 'k2', text: 'Fly it', when: 'Feb 3' }] }] },
+      { id: 'p', year: 2031, section: 'growth', title: 'Jan', from: 0, to: 0, items: [{ id: 'p1', text: 'Swim' }, { id: 'p2', text: 'Deleted on the phone' }] }]));
+    w.localStorage.setItem('pomodoro-sync-enabled', 'true');
+    g('TimelineMove.start()');
+    check('signed in: nothing moves before the first download', w.localStorage.getItem('pomegranate-goals') !== null && !nlocal('tl-p1'));
+    Sync.signIn();
+    await wait(5000);
+    check('after it: moved, into the account\'s own project', w.localStorage.getItem('pomegranate-goals') === null && !nlocal('tl-ka-2031-winter') && nlocal('own') && nlocal('own').goal === 'Mine' && nlocal('own').steps[0].done && nlocal('own').oldSteps[0].text === 'Fly it', nlocal('own'));
+    check('what another device deleted stays deleted', !nlocal('tl-p2') && (ncloud('tl-p2') || {}).deleted === true, ncloud('tl-p2'));
+    check('the moved lines upload', (ncloud('tl-p1') || {}).name === 'Swim' && ((ncloud('own') || {}).oldSteps || []).length === 1, [ncloud('tl-p1'), ncloud('own')]);
+    if ($('tlMoved')) $('tlMoved').remove();
+
     group('D: a listener error');
     failListeners();
     await wait(100);
