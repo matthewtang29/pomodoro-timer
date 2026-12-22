@@ -55,15 +55,26 @@ function fmtTimeOfDay(hhmm) {
 function sleepCls(min) { return min >= SLEEP_GOOD_MIN ? 'good' : 'short'; }
 
 // ---------------------------------------------------------------- editor
+// Bedtime and wake-up are picked in 15-minute steps. A night saved at another minute (11:40)
+// keeps its exact time as an extra choice, so opening and saving it changes nothing.
+const SLEEP_STEP = 15;
+function fillSleepTimes(id, time) {
+  const times = Array.from({ length: 1440 / SLEEP_STEP }, (_, i) => minToHHMM(i * SLEEP_STEP));
+  if (!times.includes(time)) { times.push(time); times.sort(); }
+  $(id).replaceChildren(...times.map(t => { const o = el('option', null, fmtTimeOfDay(t)); o.value = t; return o; }));
+  $(id).value = time;
+}
+function roundSleepTime(hhmm) { return minToHHMM(Math.round(toMin(hhmm) / SLEEP_STEP) * SLEEP_STEP % 1440); }
 function loadSleepEditor(k) {
   sDate = k;
   $('sDate').value = k;
   $('sDate').max = todayKey();
   const e = sleepEntry(k);
-  // a new night starts from the last times you logged
+  // a new night starts from the last times you logged, to the nearest step
   const last = e || Object.keys(sleepLog.entries).sort().reverse().map(sleepEntry)[0];
-  $('sBed').value = last ? last.bed : '23:00';
-  $('sWake').value = last ? last.wake : '07:00';
+  const start = (t, def) => !/^\d\d:\d\d$/.test(t || '') ? def : e ? t : roundSleepTime(t);
+  fillSleepTimes('sBed', start(last && last.bed, '23:00'));
+  fillSleepTimes('sWake', start(last && last.wake, '07:00'));
   $('sDelete').hidden = !e;
   $('sSave').textContent = e ? 'Update' : 'Save night';
   $('sNight').textContent = nightLabel(k);
