@@ -95,6 +95,8 @@ claudestatus.js                 Claude Code status and usage for the desk board
 sync.js                         Google sign-in and cloud sync
 livesync.js                     Shared timer sessions across devices
 push.js                         Alerts while the app is closed (Web Push)
+phonewidget.js                  Summary and settings box for the iPhone widget
+widget/pomegranate-widget.js    iPhone Home Screen widget, run by the free Scriptable app (preview.html shows it with sample data)
 theme.js                        Theme settings
 shortcuts.js                    Keyboard shortcuts and the quick-add box
 main.js                         Tabs, install-as-app, start-up

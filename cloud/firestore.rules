@@ -283,6 +283,29 @@ service cloud.firestore {
           && request.resource.data.get('created', null) is number;
       }
 
+      // ---------------------------------------------------------------- widget/link, widget/{key}
+      // rule                                         | written by
+      // id 'link': owner only                        | phonewidget.js turn(): { key, created }
+      // id = the key, 40 letters/digits              | phonewidget.js turn() / publish(): { json, u }
+      //   get: anyone who knows the key              |   read by the iPhone widget, which can't sign in
+      //   list: owner only, so keys can't be found   |
+      //   json: string <= 20000                      |   40 tasks at most, titles cut to 120
+      match /widget/{docId} {
+        allow get: if owner(uid) || docId.matches('^[A-Za-z0-9]{40}$');
+        allow list, delete: if owner(uid);
+        allow create, update: if owner(uid) && (
+          (docId == 'link' && widgetLink(request.resource.data)) ||
+          (docId.matches('^[A-Za-z0-9]{40}$') && widgetData(request.resource.data)));
+        function widgetLink(d) {
+          return d.keys().hasOnly(['key', 'created']) && d.get('key', null) is string
+            && d.key.matches('^[A-Za-z0-9]{40}$') && d.get('created', null) is number;
+        }
+        function widgetData(d) {
+          return d.keys().hasOnly(['json', 'u']) && d.get('json', null) is string && d.json.size() <= 20000
+            && d.get('u', null) is number;
+        }
+      }
+
       // ---------------------------------------------------------------- robot/claude
       // Claude Code status for the desk robot (users/{uid}/robot/claude). Written only by the
       // laptop script with the Admin SDK, which skips these rules. The owner can read it, and

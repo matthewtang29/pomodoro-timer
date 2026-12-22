@@ -8,6 +8,7 @@ const ASSETS = [
   'boardsync.js', 'claudestatus.js', 'app.js', 'localtimer.js', 'notify.js', 'score.js', 'analytics.js', 'tasks.js', 'calendar.js', 'planning.js', 'journal.js', 'journalvideo.js', 'habits.js', 'sleep.js', 'dashboard.js', 'points.js', 'sync.js', 'livesync.js', 'push.js', 'theme.js', 'shortcuts.js', 'minitimer.js', 'mobile.js', 'main.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/inter.woff2',
+  'phonewidget.js', 'widget/pomegranate-widget.js',
 ];
 
 // One saved copy per file: the cache key is the file's address without the ?v= release

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pomegranate widget preview</title>
+<!-- Runs the real widget script (pomegranate-widget.js) with small stand-ins for Scriptable's own
+     objects and sample data, draws what it builds, and checks it. The phone's own drawing differs a
+     little (fonts, exact spacing). Open from a local server. Nothing real is read or sent. -->
+<style>
+  body { margin: 0; padding: 24px; background: #dfe3dc; color: #1b1b19; font: 14px/1.4 -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 14px; margin: 22px 0 8px; }
+  .shots { display: flex; flex-wrap: wrap; gap: 16px; }
+  .w { border-radius: 24px; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; line-height: 1.2; }
+  .w div { box-sizing: border-box; }
+  .s { display: flex; min-width: 0; min-height: 0; flex: 0 1 auto; }
+  .t { min-width: 0; overflow: hidden; }
+  .sp { flex: 1 1 0; }
+  .bad { color: #b04646; }
+</style>
+</head>
+<body>
+<h1>Widget preview</h1>
+<p id="summary">Running…</p>
+<div id="fails"></div>
+<div id="out"></div>
+<script>
+(async () => {
+  const src = await (await fetch('pomegranate-widget.js', { cache: 'no-store' })).text();
+  const AsyncFunction = (async () => {}).constructor;
+  const LINK = 'https://firestore.googleapis.com/v1/projects/sample/databases/(default)/documents/users/sample/widget/' + 'a'.repeat(40);
+  let pass = 0, fail = 0;
+  const check = (name, ok, info) => {
+    if (ok) { pass++; return; }
+    fail++;
+    const p = document.createElement('p'); p.className = 'bad'; p.textContent = `✕ ${name} ${info === undefined ? '' : JSON.stringify(info)}`;
+    document.getElementById('fails').append(p);
+  };
+
+  // ---------------------------------------------------------------- stand-ins for Scriptable
+  class Size { constructor(width, height) { Object.assign(this, { width, height }); } }
+  class Color { constructor(hex) { this.light = this.dark = hex; } static dynamic(a, b) { const c = new Color(a.light); c.dark = b.light; return c; } }
+  const font = weight => size => ({ size, weight });
+  const Font = { systemFont: font(400), mediumSystemFont: font(500), boldSystemFont: font(700) };
+  class Stack {
+    constructor() { this.kids = []; this.dir = 'row'; this.pad = [0, 0, 0, 0]; }
+    add(k) { this.kids.push(k); return k; }
+    addStack() { return this.add(new Stack()); }
+    addText(s) { if (typeof s !== 'string') throw new Error('addText needs a string'); return this.add({ text: s }); }
+    addImage(image) { return this.add({ image }); }
+    addSpacer(n) { return this.add({ spacer: n === undefined ? null : n }); }
+    layoutHorizontally() { this.dir = 'row'; } layoutVertically() { this.dir = 'column'; }
+    centerAlignContent() { this.center = true; }
+    setPadding(...p) { this.pad = p; }
+  }
+  class ListWidget extends Stack { constructor() { super(); this.dir = 'column'; } }
+
+  // Runs the script once. file: what is saved on the phone; reply: { status, body } or an Error; picks: menu taps
+  async function run({ family = 'small', file = { link: LINK }, reply, inApp = false, clip = '', picks = [], width = 393 }) {
+    const box = { widget: null, file: file && JSON.stringify(file), asked: [], alerts: [], done: false };
+    const fm = {
+      joinPath: (a, b) => a + '/' + b, libraryDirectory: () => '/lib',
+      readString: () => { if (!box.file) throw new Error('no file'); return box.file; }, writeString: (p, s) => { box.file = s; },
+    };
+    class Request {
+      constructor(url) { this.url = url; box.asked.push(url); }
+      async loadString() { if (reply instanceof Error) throw reply; this.response = { statusCode: reply.status }; return reply.body; }
+    }
+    class Alert {
+      constructor() { this.actions = []; box.alerts.push(this); }
+      addAction(s) { this.actions.push(s); } addDestructiveAction(s) { this.actions.push(s); } addCancelAction() {}
+      async presentAlert() { return 0; } async presentSheet() { return picks.length ? picks.shift() : -1; }
+    }
+    class DateFormatter { string(d) { return (this.dateFormat.startsWith('EEE') ? d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' : '') + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } }
+    ListWidget.prototype.presentSmall = async function () { box.shown = ['small', this]; };
+    ListWidget.prototype.presentMedium = async function () { box.shown = ['medium', this]; };
+    const env = {
+      FileManager: { local: () => fm }, Request, Color, Font, Size, ListWidget, Alert, DateFormatter,
+      SFSymbol: { named: name => ({ image: name }) }, Device: { screenSize: () => new Size(width, 852) },
+      Pasteboard: { paste: () => clip }, URLScheme: { forRunningScript: () => 'scriptable:///run/Pomegranate' },
+      config: { runsInWidget: !inApp, widgetFamily: family }, console: { log() {} },
+      Script: { setWidget: w => { box.widget = w; }, complete: () => { box.done = true; } },
+    };
+    await new AsyncFunction(...Object.keys(env), src)(...Object.values(env));
+    box.saved = box.file ? JSON.parse(box.file) : null;
+    return box;
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function draw(node, dark, parentDir) {
+    const col = c => (dark ? c.dark : c.light), e = document.createElement('div');
+    if ('spacer' in node) {
+      if (node.spacer === null) e.className = 'sp'; else e.style.flex = `0 0 ${node.spacer}px`;
+    } else if ('text' in node) {
+      e.className = 't'; e.textContent = node.text;
+      Object.assign(e.style, { fontSize: node.font.size + 'px', fontWeight: node.font.weight, color: col(node.textColor), whiteSpace: 'pre' });
+      if (node.lineLimit === 1) e.style.textOverflow = 'ellipsis';
+      else e.style.whiteSpace = 'normal';
+    } else if ('image' in node) {
+      const c = col(node.tintColor), n = node.imageSize.width;
+      e.style.flex = `0 0 ${n}px`; e.style.height = n + 'px';
+      e.innerHTML = node.image === 'circle'
+        ? `<svg viewBox="0 0 20 20" style="display:block"><circle cx="10" cy="10" r="8.6" fill="none" stroke="${c}" stroke-width="1.6"/></svg>`
+        : `<svg viewBox="0 0 20 20" style="display:block"><circle cx="10" cy="10" r="9.4" fill="${c}"/><path d="M10 5v6" stroke="${dark ? '#1e211f' : '#fff'}" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="14.4" r="1.2" fill="${dark ? '#1e211f' : '#fff'}"/></svg>`;
+    } else {
+      e.className = 's';
+      const [t, l, b, r] = node.pad;
+      Object.assign(e.style, { flexDirection: node.dir, padding: `${t}px ${r}px ${b}px ${l}px` });
+      if (node.center) e.style.alignItems = 'center';
+      if (node.backgroundColor) e.style.background = col(node.backgroundColor);
+      if (node.cornerRadius) e.style.borderRadius = node.cornerRadius + 'px';
+      if (node.size) { if (node.size.width) e.style.flex = `0 0 ${node.size.width}px`, e.style.width = node.size.width + 'px'; if (node.size.height) e.style.height = node.size.height + 'px'; }
+      if (parentDir === 'column' && node.size && node.size.height) e.style.flex = `0 0 ${node.size.height}px`;
+      if (parentDir === 'row' && !(node.size && node.size.width)) e.style.flex = '1 1 0';
+      node.kids.forEach(k => e.append(draw(k, dark, node.dir)));
+    }
+    return e;
+  }
+  const SIZES = { small: [158, 158], medium: [338, 158] };
+  function shot(row, widget, family, dark, name) {
+    const e = draw(widget, dark), [w, h] = SIZES[family];
+    e.className = 'w'; e.style.width = w + 'px'; e.style.height = h + 'px'; e.style.flex = 'none';
+    row.append(e);
+    const box = e.getBoundingClientRect(), pad = widget.pad[2];
+    const low = Math.max(...[...e.querySelectorAll('.t')].map(t => t.getBoundingClientRect().bottom));
+    if (name.startsWith('A busy')) {   // the numbers themselves must never be cut short
+      const cut = [...e.querySelectorAll('.t')].filter(t => t.scrollWidth > t.clientWidth + 1 && /^(\d|of |\+| \/)/.test(t.textContent)).map(t => t.textContent);
+      check(`${name} ${family}: numbers not cut`, !cut.length, cut);
+    }
+    check(`${name} ${family}: fits`, low <= box.bottom - pad + 1, { low: low - box.top, room: h - pad });
+  }
+  const words = n => ('text' in n ? [n.text] : (n.kids || []).flatMap(words));
+
+  // ---------------------------------------------------------------- sample data
+  const key = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const task = (title, overdue = false) => ({ title, due: key(overdue ? -1 : 0) });
+  const data = (list, habits, focus, day = key(0)) => ({ v: 1, day, tasks: list, habits: { done: habits[0], total: habits[1] }, focus: focus[0], goal: focus[1] });
+  const ok = body => ({ status: 200, body: JSON.stringify({ name: 'x', fields: { json: { stringValue: JSON.stringify(body) }, u: { integerValue: '1' } } }) });
+  const usual = data([task('Circuits lab report', true), task('Read chapter 7'), task('Email the co-op office about the form')], [3, 5], [45, 120]);
+  const busy = data([task('Physics problem set', true), task('Return library books', true), task('Calculus quiz review'), task('Laundry'), task('Book dentist'), task('Six'), task('Seven'), task('Eight'), task('Nine'), { title: 'Next week', due: key(5) }], [1, 8], [165, 150]);
+  const hour = 3600e3;
+  const cases = [
+    ['A usual day', { reply: ok(usual) }],
+    ['A busy day (9 due, goal passed)', { reply: ok(busy) }],
+    ['Everything done', { reply: ok(data([], [5, 5], [120, 120])) }],
+    ['A new morning', { reply: ok(data([task('Gym')], [0, 5], [0, 120])) }],
+    ['No internet: last numbers, with their time', { reply: new Error('offline'), file: { link: LINK, last: { at: Date.now() - 26 * hour, data: usual } } }],
+    ['Not connected yet', { file: null, reply: ok(usual) }],
+    ['Link reset', { reply: { status: 404, body: 'Not found' } }],
+  ];
+  const out = document.getElementById('out'), got = {};
+  for (const [name, opts] of cases) {
+    const h = document.createElement('h2'); h.textContent = name;
+    const row = document.createElement('div'); row.className = 'shots';
+    out.append(h, row);
+    for (const family of ['small', 'medium']) {
+      const r = await run({ ...opts, family });
+      got[name + family] = r;
+      check(`${name} ${family}: finishes with a widget`, r.done && r.widget);
+      shot(row, r.widget, family, false, name); shot(row, r.widget, family, true, name);
+    }
+  }
+
+  // ---------------------------------------------------------------- checks
+  const say = key => words(got[key].widget).join('|');
+  const a = got['A usual daysmall'];
+  check('reads only the saved link, once', a.asked.join() === LINK, a.asked);
+  const over = await run({ family: 'medium', reply: ok(data([{ title: 'Due yesterday', due: key(-1) }, { title: 'Due today', due: key(0) }, { title: 'Due tomorrow', due: key(1) }], [4, 5], [90, 120], key(-1))) });
+  const overSay = words(over.widget).join('|');
+  check('after midnight: focus and habits start at 0, tasks move on', /0m/.test(overSay) && /Habits\|of 5\|0/.test(overSay) && /1 overdue/.test(overSay) && /Due today/.test(overSay) && !/tomorrow/.test(overSay), overSay);
+  check('tapping opens the app', a.widget.url === 'https://matthewtang29.github.io/pomodoro-timer/', a.widget.url);
+  const wait = a.widget.refreshAfterDate - Date.now();
+  check('refreshes in about 15 minutes', wait > 14 * 60000 && wait <= 15 * 60000, wait);
+  check('small: focus, habits, overdue', /45m\| \/ 2h/.test(say('A usual daysmall')) && /Habits 3\/5\|1 overdue/.test(say('A usual daysmall')), say('A usual daysmall'));
+  check('small busy: 3 tasks, 6 more', /\+6 more/.test(say('A busy day (9 due, goal passed)small')), say('A busy day (9 due, goal passed)small'));
+  check('medium busy: 4 tasks, 5 more', /Laundry\|\+5 more/.test(say('A busy day (9 due, goal passed)medium')), say('A busy day (9 due, goal passed)medium'));
+  check('over an hour reads as hours', /2h 45m/.test(say('A busy day (9 due, goal passed)medium')));
+  check('all clear', /Nothing due/.test(say('Everything donesmall')) && !/ due\|| overdue/.test(say('Everything donesmall').replace('Nothing due', '')));
+  check('offline says when, with the weekday', /As of \w{3} \d/.test(say('No internet: last numbers, with their timesmall')), say('No internet: last numbers, with their timesmall'));
+  check('not connected: asks nothing, tap runs the script', got['Not connected yetsmall'].asked.length === 0 && /^scriptable:/.test(got['Not connected yetsmall'].widget.url));
+  check('good data is kept for later', a.saved.last.data.focus === 45);
+  check('a server error keeps the last copy', /As of/.test(words((await run({ reply: { status: 500, body: '' }, file: { link: LINK, last: { at: Date.now(), data: usual } } })).widget).join('|')));
+  let r = await run({ inApp: true, file: null, clip: 'hello', reply: ok(usual) });
+  check('connect: wrong clipboard is refused', !r.saved && r.asked.length === 0 && /Copy your widget link/.test(r.alerts[0].title));
+  r = await run({ inApp: true, file: null, clip: LINK.replace('firestore.googleapis.com', 'evil.example'), reply: ok(usual) });
+  check('connect: another site\'s link is refused', !r.saved && r.asked.length === 0);
+  r = await run({ inApp: true, file: null, clip: LINK + '\n', reply: ok(usual), picks: [1] });
+  check('connect: saves the link and previews', r.saved.link === LINK && r.shown[0] === 'medium' && /Connected\./.test(r.alerts[0].message), r.saved);
+  r = await run({ inApp: true, reply: ok(usual), picks: [3] });
+  check('taps can open the Home Screen app', r.saved.webapp === true);
+  r = await run({ file: r.saved, reply: ok(usual) });
+  check('and then use its address', r.widget.url === 'webapp://matthewtang29.github.io/pomodoro-timer/', r.widget.url);
+  r = await run({ inApp: true, reply: ok(usual), picks: [4] });
+  check('disconnect forgets the link and the numbers', JSON.stringify(r.saved) === '{}', r.saved);
+  document.getElementById('summary').textContent = `${pass} passed, ${fail} failed · sample data`;
+})().catch(e => { document.getElementById('summary').textContent = 'ERROR ' + (e.stack || e); });
+</script>
+</body>
+</html>

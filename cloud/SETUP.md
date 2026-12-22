@@ -124,3 +124,14 @@ and answers 404 to anything else. Each feed is limited to 10 fetches a minute an
    the link). On iPhone, Settings → Calendar → Accounts → Subscribed Calendars → Fetch sets how often it updates.
 4. Anyone with the link can read the calendar. **Reset link** makes a new key (the old link stops working);
    **Turn off** deletes the key.
+
+## iPhone widget
+The widget is `widget/pomegranate-widget.js`, run by the free Scriptable app, because iOS doesn't let web apps
+have widgets. It needs no cloud function and works on the free plan: the app keeps a small summary in
+`users/{uid}/widget/{key}` (see `phonewidget.js`), which can be read by anyone who has its address. The key in the
+address is 40 random characters, and only the owner can list them.
+
+1. Publish the rules, from this `cloud` folder: `firebase deploy --only firestore:rules`
+2. In the app: ⚙ Settings → Sync → **iPhone widget** → **Make my widget link**, and follow the steps there.
+3. To see the widget with sample data, open `widget/preview.html` from a local server.
+4. If App Check is ever enforced for Cloud Firestore, the widget stops working: Scriptable can't pass that check.
