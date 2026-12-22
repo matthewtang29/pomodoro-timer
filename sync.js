@@ -392,6 +392,7 @@ const Sync = (() => {
     if (typeof LiveSync !== 'undefined') LiveSync.onAuth(u, db);   // shared timer sessions
     if (typeof Push !== 'undefined') Push.onAuth(u, db);           // alerts while the app is closed
     if (typeof ClaudeStatus !== 'undefined') ClaudeStatus.onAuth(u, db);   // desk robot: Claude Code status
+    PhoneWidget.onAuth(u, db);   // iPhone widget
   }
 
   // A listener stops for good after an error, so drop them all and subscribe again,
@@ -483,6 +484,7 @@ const Sync = (() => {
     if (typeof LiveSync !== 'undefined') LiveSync.onAuth(null, null);
     if (typeof Push !== 'undefined') Push.onAuth(null, null);
     if (typeof ClaudeStatus !== 'undefined') ClaudeStatus.onAuth(null, null);
+    PhoneWidget.onAuth(null, null);
     setState('off');
     TimelineMove.run(true);   // a sign-in that ran out: don't wait for the account's plans
   }
@@ -652,6 +654,7 @@ const Sync = (() => {
       queueLocalNewer(kind);
       if (kind === 'planning') schedule(1000);   // not waited for below: see flushPlanning
       else if (['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => firstLoaded[k])) {
+        PhoneWidget.onReady();
         flush().then(() => {
           if (justSignedIn) toast('Sync is on: tasks, journal and history now sync across your devices');
           justSignedIn = false;
@@ -785,6 +788,7 @@ const Sync = (() => {
     });
     if (dirty.meta) ops.push(['set', col('meta').doc('settings'), { goal: focusGoalMin, u: metaU || now() }]);
     if (!ops.length) { setState('synced'); return; }
+    PhoneWidget.publish();   // on its own, so a refusal can't fail this batch
 
     const sent = { tasks: [...dirty.tasks], journal: [...dirty.journal], days: [...dirty.days], habits: [...dirty.habits], sleep: [...dirty.sleep], plan: [...dirty.plan], meta: dirty.meta };
     dirty.tasks.clear(); dirty.journal.clear(); dirty.habits.clear(); dirty.sleep.clear(); dirty.plan.clear(); dirty.days.clear(); dirty.meta = false;
@@ -845,7 +849,7 @@ const Sync = (() => {
   // This device keeps its own copy (Back up / Clear in Settings handle that).
   // ('robot' holds the laptop-written Claude Code status and 'limits' the cloud function's rate-limit
   // counters; the rules allow the owner to delete both, for this)
-  const CLOUD_KINDS = ['tasks', 'journal', 'habits', 'sleep', 'plan', 'planning', 'days', 'meta', 'devices', 'live', 'relay', 'push', 'robot', 'limits', 'calfeed'];
+  const CLOUD_KINDS = ['tasks', 'journal', 'habits', 'sleep', 'plan', 'planning', 'days', 'meta', 'devices', 'live', 'relay', 'push', 'robot', 'limits', 'calfeed', 'widget'];
   async function deleteCloudData() {
     if (!user) return;
     if (!confirm('Delete all your Pomegranate data from the cloud and remove your sign-in?\n\n' +
@@ -861,6 +865,7 @@ const Sync = (() => {
       if (typeof ClaudeStatus !== 'undefined') ClaudeStatus.onAuth(null, null);   // stop reading the robot doc
       for (const kind of CLOUD_KINDS) {
         if (kind === 'planning' && planningOff) continue;   // never got there
+        if (kind === 'widget' && PhoneWidget.off) continue;   // same
         const snap = await db.collection(`users/${u.uid}/${kind}`).get();
         const refs = snap.docs.map(d => d.ref);
         for (let i = 0; i < refs.length; i += 400) {
@@ -925,6 +930,7 @@ const Sync = (() => {
     box.append(row);
     box.append(calendarFeed(user.uid));
     box.append(robotIds(user.uid));
+    box.append(PhoneWidget.box(FIREBASE_CONFIG.projectId, copyButton, renderSyncPanel));
     const del = el('button', 'small danger sync-delete', 'Delete my cloud data');
     del.type = 'button';
     del.addEventListener('click', deleteCloudData);

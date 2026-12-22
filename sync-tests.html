@@ -134,7 +134,9 @@
       set: d => { put(path, d, true); return Promise.resolve(); },
       delete: () => { del(path, true); return Promise.resolve(); },
       get: () => Promise.resolve({ exists: path in FS.docs, data: () => FS.docs[path] }),
-      onSnapshot: () => () => {},
+      update: d => (path in FS.docs ? (put(path, d, true), Promise.resolve()) : Promise.reject(Object.assign(new Error('no doc'), { code: 'not-found' }))),
+      // only the widget's link doc answers; the live timer and robot docs stay silent here
+      onSnapshot: next => { if (/\/widget\/link$/.test(path)) setTimeout(() => next({ exists: path in FS.docs, data: () => FS.docs[path] }), 10); return () => {}; },
     };
   }
   // min: a where('su', '>=', Timestamp) query (ms); null = the whole collection
@@ -241,6 +243,53 @@
     check('stale cloud marker not copied back locally', !('staleDel' in lsTomb().tasks));
     check('(setup) signed in as A, data downloaded, uid saved', !!local('t1') && lsUid() === 'A');
     check('(setup) other device\'s study day counted', g("peekDay('2026-02-02').focus") === 900, g("peekDay('2026-02-02')"));
+
+    group('iPhone widget (phonewidget.js)');
+    {
+      const box = () => [...w.document.querySelectorAll('#syncPanel details')].find(d => /iPhone widget/.test(d.textContent));
+      const press = re => [...box().querySelectorAll('button')].find(b => re.test(b.textContent)).click();
+      const docs = () => Object.keys(FS.docs).filter(p => p.startsWith('users/A/widget/'));
+      const link = () => cloud('users/A/widget/link'), sent = () => cloud('users/A/widget/' + link().key), sum = () => JSON.parse(sent().json);
+      let copied = '';
+      Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async t => { copied = t; } } });
+      check('off to start with: nothing saved', docs().length === 0, docs());
+      box().open = true;
+      await wait(800);
+      press(/Make my/); await wait(300);
+      check('makes a 40-character key and its summary', /^[A-Za-z0-9]{40}$/.test((link() || {}).key) && docs().length === 2 && Object.keys(sent()).join() === 'json,u', docs());
+      const today = g('todayKey()'), first = link().key, copies = box().querySelectorAll('.sync-id button');
+      copies[0].click(); await wait(50);
+      check('Copy script copies the widget, with no key in it', copied.startsWith('// Pomegranate:') && copied.includes('ListWidget') && !copied.includes(first), copied.slice(0, 60));
+      const linkRe = new RegExp(copied.match(/LINK_RE = \/(.+)\/;/)[1]);
+      copies[1].click(); await wait(50);
+      check('Copy link copies a link the widget accepts', linkRe.test(copied) && copied.endsWith('/' + first), copied);
+
+      const empty = sum();
+      g(`tasks.items.push(newTask({ title: 'W late', due: shiftKey(todayKey(), -2) }), newTask({ title: 'W soon', due: shiftKey(todayKey(), 7) }), newTask({ title: 'W far', due: shiftKey(todayKey(), 8) }), newTask({ title: 'W undated' })); saveTasks();
+        { const h = addHabit('Secret habit'); cycleCheck(h.id, todayKey()); addHabit('Other'); }
+        journal.entries[todayKey()] = { rating: null, text: 'private words', updated: Date.now() }; saveJournal();
+        getDay(todayKey()).focus = 1500; saveStore(true)`);
+      await wait(3000);
+      const s1 = sum();
+      check('a change here is published with the sync', s1.day === today && s1.tasks.map(t => t.title).join() === 'W late,W soon', s1.tasks);
+      check('habits done today, Journal included', s1.habits.done === empty.habits.done + 2 && s1.habits.total === empty.habits.total + 2, s1.habits);
+      check('focus minutes and goal', s1.focus === empty.focus + 25 && s1.goal === g('focusGoalMin'), s1);
+      check('no journal text or habit names', !/private|Secret/.test(sent().json));
+      g(`setTaskDone(tasks.items.find(t => t.title === 'W late').id, true)`);
+      await wait(3000);
+      check('a finished task leaves the widget', sum().tasks.map(t => t.title).join() === 'W soon', sum().tasks);
+
+      press(/Reset/); await wait(300);
+      check('Reset: new key, old summary gone', link().key !== first && docs().length === 2 && !cloud('users/A/widget/' + first), docs());
+      press(/Turn off/); await wait(300);
+      check('Turn off removes both', docs().length === 0, docs());
+      g(`tasks.items = tasks.items.filter(t => !t.title.startsWith('W ')); saveTasks(); habitList().filter(h => ['Secret habit', 'Other'].includes(h.name)).forEach(h => delete habits.items[h.id]); saveHabits();
+        delete journal.entries[todayKey()]; saveJournal(); delete store.days[todayKey()]; saveStore(true)`);
+      await wait(3000);
+      check('…and later changes do not bring it back', docs().length === 0, docs());
+      box().open = false;
+      await wait(50);
+    }
 
     group('A: restoring an old backup while signed in');
     let mark = FS.writes.length;
