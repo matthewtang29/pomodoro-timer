@@ -111,7 +111,8 @@ shows running jobs, DONE! alerts and plan usage on the OLED (see `claudestatus.j
 
 ## Calendar feed (Apple Calendar)
 The `calendarFeed` function serves a read-only calendar of your open tasks (all-day, on their due
-date) and your Plan your day blocks (at their times). Apple Calendar, Google Calendar and Outlook can
+date), Plan your day blocks (at their times), Planning projects' dated steps and finish dates, and the
+term dates you set. You pick which of these in the app. It needs the Blaze plan (step 1). Apple Calendar, Google Calendar and Outlook can
 subscribe to it. The link carries a random key saved in `users/{uid}/calfeed/key`; the function checks it
 and answers 404 to anything else. Each feed is limited to 10 fetches a minute and 120 an hour.
 
@@ -119,8 +120,9 @@ and answers 404 to anything else. Each feed is limited to 10 fetches a minute an
    ```
    firebase deploy --only firestore:rules,functions
    ```
-2. In the app: ⚙ Settings → Sync → **Calendar feed (Apple Calendar)** → **Make my calendar link**.
-3. On iPhone/iPad/Mac tap **Add to Apple Calendar** (or Calendar → File → New Calendar Subscription and paste
+   Until the function is deployed, the app says the link isn't switched on and hands none out.
+2. In the app: **Calendar** → **Apple Calendar** (on a phone also under **Browse**, and in ⚙ Settings).
+3. On iPhone/iPad/Mac tap **Add to Apple Calendar** (or **Copy link**, then Calendar → File → New Calendar Subscription and paste
    the link). On iPhone, Settings → Calendar → Accounts → Subscribed Calendars → Fetch sets how often it updates.
 4. Anyone with the link can read the calendar. **Reset link** makes a new key (the old link stops working);
    **Turn off** deletes the key.

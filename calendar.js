@@ -340,6 +340,7 @@ function calStep(dir) {
 $('calPrev').addEventListener('click', () => calStep(-1));
 $('calNext').addEventListener('click', () => calStep(1));
 document.querySelectorAll('[data-calview]').forEach(b => b.addEventListener('click', () => setCalView(b.dataset.calview)));
+$('calLink').addEventListener('click', () => Sync.openCalendarLink());
 $('calToday').addEventListener('click', () => {
   const d = new Date();
   calMonth = new Date(d.getFullYear(), d.getMonth(), 1);

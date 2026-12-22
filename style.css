@@ -546,6 +546,27 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 .cal-nav .icon-btn { width: 32px; height: 32px; padding: 0; justify-content: center; }
 .cal-nav .icon-btn svg { width: 14px; height: 14px; }
 .cal-nav button.small { height: 32px; }
+#calLink { height: 32px; display: inline-flex; align-items: center; gap: 6px; }
+#calLink svg { width: 16px; height: 16px; }
+
+/* Apple Calendar link (sync.js openCalendarLink) */
+.cf-dialog { max-height: calc(100dvh - 32px); overflow: auto; margin-top: 8vh; }
+.cf-head { display: flex; align-items: center; justify-content: space-between; }
+.qa-dialog.cf-dialog h3 { margin: 0; font-size: 18px; }
+.cf-head .icon-btn { font-size: 20px; }
+.cf-note { margin: 8px 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.cf-off { color: var(--text); }
+.cf-pick { margin: 14px 0; padding: 0; border: 0; }
+.cf-pick legend { padding: 0 0 4px; font-size: 13px; font-weight: 600; }
+.cf-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-2); cursor: pointer; }
+.cf-row input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+.cf-row b { display: block; font-size: 14px; font-weight: 500; }
+.cf-row small { font-size: 12.5px; color: var(--muted); }
+.cf-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.cf-main { flex: 1 1 180px; height: 42px; justify-content: center; }
+.cf-gap { margin-left: 8px; }
+.cf-more { margin-top: 12px; font-size: 13px; }
+.cf-more code { display: block; margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
 .cal-grid {
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px;
   background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;

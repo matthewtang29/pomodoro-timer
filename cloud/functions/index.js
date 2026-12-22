@@ -219,13 +219,22 @@ exports.sendTimerAlert = onTaskDispatched(
 );
 
 // ---------------------------------------------------------------- calendar feed
-// A read-only calendar of your open tasks (all-day, on their due date) and your Plan your day
-// blocks (at their times), for Apple Calendar or any app that can subscribe to a calendar.
+// A read-only calendar for Apple Calendar or any app that can subscribe to one. It holds up to four
+// kinds of thing (FEED_KINDS), picked in the app and saved as "show" next to the key:
+//   tasks     open tasks with a due date, all-day. A repeating task shows its next date only: the
+//             app adds the following one, as a new task, when you check it off
+//   plan      Plan your day blocks, at their times
+//   projects  Planning projects: open dated steps and finish dates, all-day
+//   terms     Planning terms: start and end dates you set yourself, all-day
+// Nothing else is read: not the journal, sleep, habits, the budget or a project's goal text.
 //
 // The link is  .../calendarFeed?u={uid}&k={key}. The key is a long random string the app makes
-// and saves in users/{uid}/calfeed/key (⚙ Settings → Sync → Calendar feed). Anyone with the link
+// and saves in users/{uid}/calfeed/key (Calendar → Apple Calendar). Anyone with the link
 // can read the calendar, so Reset there makes a new key and the old link stops working.
 // Calendar apps fetch the link every 5 minutes to an hour; LIMITS.feed caps how often.
+//
+// ?check=1 answers 204 and reads nothing: the app asks this first, so it never hands out a link
+// before this function is deployed.
 //
 // Times are "floating" (no time zone): a block at 09:00 shows at 09:00 wherever you are, the same
 // way the app shows it.
@@ -242,8 +251,15 @@ function sameKey(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-// Text value: escape \ ; , and new lines (RFC 5545 3.3.11)
-const icsText = s => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const FEED_KINDS = ['tasks', 'plan', 'projects', 'terms'];
+// no list saved (a link made before there was a choice) = everything
+const feedShow = show => (Array.isArray(show) ? FEED_KINDS.filter(k => show.includes(k)) : FEED_KINDS);
+
+// Text value: no control characters, escape \ ; , and new lines (RFC 5545 3.3.11)
+const icsText = s => String(s == null ? '' : s).replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+  .replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+// Event ids: made from the item's own id, so an edited item updates its event instead of adding one
+const icsUid = (...parts) => parts.map(p => String(p).replace(/[^A-Za-z0-9_-]/g, '_')).join('-') + '@pomegranate';
 // Lines longer than 75 bytes continue on the next line after a space (RFC 5545 3.1)
 function fold(line) {
   const out = [];
@@ -256,8 +272,13 @@ function fold(line) {
   out.push(cur);
   return out.join('\r\n ');
 }
-const isDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
-const isTime = t => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t);
+// a date that exists (not 2026-02-31: one bad date would make the whole calendar unreadable)
+const isDay = d => {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const x = new Date(d + 'T00:00:00Z');
+  return !isNaN(x) && x.toISOString().slice(0, 10) === d;
+};
+const isTime = t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 const icsDate = d => d.replace(/-/g, '');
 function addDays(d, n) {
   const x = new Date(d + 'T00:00:00Z');
@@ -266,30 +287,51 @@ function addDays(d, n) {
 }
 const icsStamp = ms => new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
 
-// tasks, plan: the docs' data with their ids as { id, ...data }. now: ms (for DTSTAMP and the cut-off).
-function buildCalendar(tasks, plan, now) {
+const TERM_NAMES = { winter: 'Winter', spring: 'Spring', fall: 'Fall' };
+
+// tasks, plan, planning: the docs' data with their ids as { id, ...data } (planning: projects and
+// terms). now: ms (for DTSTAMP and the cut-off).
+function buildCalendar(tasks, plan, planning, now) {
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pomegranate//Calendar feed//EN', 'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH', 'X-WR-CALNAME:Pomegranate', 'REFRESH-INTERVAL;VALUE=DURATION:PT15M', 'X-PUBLISHED-TTL:PT15M'];
   const stamp = icsStamp(now);
+  const allDay = (uid, day, title, notes) => {
+    L.push('BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${icsDate(day)}`, `DTEND;VALUE=DATE:${icsDate(addDays(day, 1))}`,
+      `SUMMARY:${icsText(title)}`, 'TRANSP:TRANSPARENT');   // all-day items don't make you look busy
+    if (notes.length) L.push(`DESCRIPTION:${icsText(notes.join('\n'))}`);
+    L.push('END:VEVENT');
+  };
   for (const t of tasks) {
     if (t.deleted || t.done || typeof t.title !== 'string' || !isDay(t.due)) continue;
     const notes = [];
     if (t.project) notes.push('#' + t.project);
     const subs = Array.isArray(t.subtasks) ? t.subtasks.filter(s => s && typeof s.title === 'string') : [];
     subs.forEach(s => notes.push((s.done ? '☑ ' : '☐ ') + s.title));
-    L.push('BEGIN:VEVENT', `UID:task-${t.id}@pomegranate`, `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${icsDate(t.due)}`, `DTEND;VALUE=DATE:${icsDate(addDays(t.due, 1))}`,
-      `SUMMARY:${icsText(t.title)}`, 'TRANSP:TRANSPARENT');   // all-day tasks don't make you look busy
-    if (notes.length) L.push(`DESCRIPTION:${icsText(notes.join('\n'))}`);
-    L.push('END:VEVENT');
+    allDay(icsUid('task', t.id), t.due, t.title, notes);
   }
   const cutoff = new Date(now - FEED_PAST_DAYS * DAY_MS).toISOString().slice(0, 10);
   for (const b of plan) {
     if (b.deleted || typeof b.title !== 'string' || !isDay(b.day) || b.day < cutoff || !isTime(b.start) || !isTime(b.end)) continue;
     const endDay = b.end <= b.start ? addDays(b.day, 1) : b.day;   // runs past midnight
-    L.push('BEGIN:VEVENT', `UID:plan-${b.id}@pomegranate`, `DTSTAMP:${stamp}`,
+    L.push('BEGIN:VEVENT', `UID:${icsUid('plan', b.id)}`, `DTSTAMP:${stamp}`,
       `DTSTART:${icsDate(b.day)}T${b.start.replace(':', '')}00`, `DTEND:${icsDate(endDay)}T${b.end.replace(':', '')}00`,
       `SUMMARY:${icsText((b.done ? '✓ ' : '') + b.title)}`, 'END:VEVENT');
+  }
+  for (const p of planning) {
+    if (p.deleted) continue;
+    if (p.type === 'project' && typeof p.name === 'string') {
+      const steps = Array.isArray(p.steps) ? p.steps.filter(s => s && s.id && typeof s.text === 'string') : [];
+      if (p.done || (steps.length && steps.every(s => s.done))) continue;   // finished: the app greys it out too
+      for (const s of steps) if (!s.done && isDay(s.when)) allDay(icsUid('step', p.id, s.id), s.when, s.text, [`Project: ${p.name}`]);
+      if (isDay(p.due)) allDay(icsUid('project', p.id), p.due, `Finish: ${p.name}`, []);
+    } else if (p.type === 'term') {
+      const [year, season] = String(p.term).split('-');
+      if (!TERM_NAMES[season]) continue;
+      for (const [key, word] of [['start', 'starts'], ['end', 'ends']]) {
+        if (isDay(p[key]) && p[key] >= cutoff) allDay(icsUid('term', p.term, key), p[key], `${TERM_NAMES[season]} ${year} ${word}`, []);
+      }
+    }
   }
   L.push('END:VCALENDAR');
   return L.map(fold).join('\r\n') + '\r\n';
@@ -297,24 +339,28 @@ function buildCalendar(tasks, plan, now) {
 
 exports.calendarFeed = onRequest({ cors: false, memory: '256MiB', maxInstances: 3 }, async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.status(405).send('Method not allowed'); return; }
-  const { u, k } = req.query || {};
+  const { u, k, check } = req.query || {};
+  if (check === '1') { res.set('Access-Control-Allow-Origin', '*').set('Cache-Control', 'no-store').status(204).send(''); return; }
   if (!validUid(u) || !validKey(k)) { res.status(404).send('Not found'); return; }
   const keyDoc = await db.doc(`users/${u}/calfeed/key`).get();
   if (!keyDoc.exists || !sameKey(keyDoc.data().key, k)) { res.status(404).send('Not found'); return; }
   if (!await allowed(u, 'feed')) { res.set('Retry-After', '600').status(429).send('Too many requests'); return; }
   // Each doc read is billed (50,000 a day free), and calendar apps fetch often, so only read what
-  // can appear: tasks with a due date (not undated ones or deletion markers) and recent blocks.
-  // Both are single-field queries, which Firestore indexes by itself.
+  // can appear: tasks with a due date (not undated ones or deletion markers), recent blocks, and
+  // Planning's projects and terms. All are single-field queries, which Firestore indexes by itself.
+  const show = feedShow(keyDoc.data().show);
+  const types = [show.includes('projects') && 'project', show.includes('terms') && 'term'].filter(Boolean);
   const cutoff = new Date(Date.now() - FEED_PAST_DAYS * DAY_MS).toISOString().slice(0, 10);
   const docs = async q => (await q.get()).docs.map(d => ({ ...d.data(), id: d.id }));
-  const [tasks, plan] = await Promise.all([
-    docs(db.collection(`users/${u}/tasks`).where('due', '!=', null)),
-    docs(db.collection(`users/${u}/plan`).where('day', '>=', cutoff)),
+  const [tasks, plan, planning] = await Promise.all([
+    show.includes('tasks') ? docs(db.collection(`users/${u}/tasks`).where('due', '!=', null)) : [],
+    show.includes('plan') ? docs(db.collection(`users/${u}/plan`).where('day', '>=', cutoff)) : [],
+    types.length ? docs(db.collection(`users/${u}/planning`).where('type', 'in', types)) : [],
   ]);
   res.set('Content-Type', 'text/calendar; charset=utf-8');
   res.set('Content-Disposition', 'inline; filename="pomegranate.ics"');
   res.set('Cache-Control', 'private, max-age=300');
-  res.status(200).send(buildCalendar(tasks, plan, Date.now()));
+  res.status(200).send(buildCalendar(tasks, plan, planning, Date.now()));
 });
 
 if (process.env.POMEGRANATE_TEST) {   // for tests (test.js)

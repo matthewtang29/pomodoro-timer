@@ -31,6 +31,11 @@ const BROWSE_TABS = ['planning', 'journal', 'habits', 'sleep'];
   done.append(el('span', null, 'Completed tasks'));
   done.addEventListener('click', () => { projFilter = ''; setTaskView('done'); showTab('tasks'); });
   list.append(done);
+  const cal = el('button', 'br-row');
+  cal.type = 'button';
+  cal.append($('calLink').querySelector('svg').cloneNode(true), el('span', null, 'Apple Calendar'));
+  cal.addEventListener('click', () => Sync.openCalendarLink());
+  list.append(cal);
 })();
 
 $('mAdd').addEventListener('click', openQuickAdd);
