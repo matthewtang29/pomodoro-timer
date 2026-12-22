@@ -18,6 +18,7 @@ const OPS = {
   '!=': (v, x) => v !== undefined && v !== null && v !== x,
   '>=': (v, x) => v !== undefined && v !== null && typeof v === typeof x && v >= x,
   '==': (v, x) => v === x,
+  'in': (v, x) => x.includes(v),
 };
 const query = (prefix, filters) => ({
   where: (field, op, value) => query(prefix, [...filters, d => OPS[op](d[field], value)]),
@@ -123,7 +124,7 @@ async function main() {
       { id: 'p2', day: '2026-11-16', title: 'Late', start: '23:00', end: '00:30' },
       { id: 'p3', day: '2026-01-01', title: 'Too old', start: '09:00', end: '10:00' },
       { id: 'p4', day: '2026-11-16', title: 'Bad time', start: '9', end: '10:00' },
-    ], NOW);
+    ], [], NOW);
     const lines = ics.split('\r\n');
     check('feed: starts and ends as a calendar', lines[0] === 'BEGIN:VCALENDAR' && lines[lines.length - 2] === 'END:VCALENDAR' && lines[lines.length - 1] === '', lines.slice(-2));
     check('feed: CRLF line ends only', !/[^\r]\n/.test(ics));
@@ -138,6 +139,63 @@ async function main() {
     check('feed: block past midnight ends next day', ics.includes('DTEND:20261117T003000'));
     const unfolded = ics.replace(/\r\n /g, '');
     check('feed: long title survives folding', unfolded.includes('SUMMARY:' + 'x'.repeat(200)));
+  }
+  {
+    // what each event in a calendar says, by its id
+    const events = ics => Object.fromEntries(ics.replace(/\r\n /g, '').split('BEGIN:VEVENT').slice(1).map(e => {
+      const f = Object.fromEntries(e.trim().split('\r\n').map(l => [l.slice(0, l.indexOf(':')).split(';')[0], l.slice(l.indexOf(':') + 1)]));
+      return [f.UID.replace('@pomegranate', ''), f];
+    }));
+    const planning = [
+      { id: 'pr1', type: 'project', term: '2027-winter', name: 'Desk robot', goal: 'SECRET GOAL', due: '2027-04-01', steps: [
+        { id: 's1', text: 'Order parts, now', when: '2027-01-10', done: false },
+        { id: 's2', text: 'Finished step', when: '2027-01-05', done: true },
+        { id: 's3', text: 'No date', when: '', done: false },
+        { id: 's4', text: 'Not a date', when: 'Early Feb', done: false },
+      ] },
+      { id: 'pr2', type: 'project', term: '2027-winter', name: 'All done', due: '2027-02-01', steps: [{ id: 's1', text: 'x', when: '2027-01-20', done: true }] },
+      { id: 'pr3', type: 'project', term: '2027-winter', name: 'No steps', due: '2027-03-01', steps: [] },
+      { id: 'pr4', deleted: true, u: NOW },
+      { id: 'term-2027-winter', type: 'term', term: '2027-winter', name: '', total: 98765, start: '2027-01-06', end: '2027-04-26' },
+      { id: 'term-2027-spring', type: 'term', term: '2027-spring', name: '', total: 5 },
+      { id: 'term-2025-fall', type: 'term', term: '2025-fall', name: '', start: '2025-09-03', end: '2025-12-20' },
+      { id: 'b1', type: 'budget', term: '2027-winter', name: 'Rent SECRET', amount: 4321, every: 'month' },
+      { id: 'me1', type: 'personal', term: '2027-winter', name: 'Personal SECRET' },
+    ];
+    const ics = buildCalendar([], [], planning, NOW);
+    const ev = events(ics);
+    check('planning: open dated step, finish dates and set term dates only',
+      Object.keys(ev).sort().join() === 'project-pr1,project-pr3,step-pr1-s1,term-2027-winter-end,term-2027-winter-start', Object.keys(ev));
+    check('planning: step on its day, naming its project', ev['step-pr1-s1'].DTSTART === '20270110' && ev['step-pr1-s1'].SUMMARY === 'Order parts\\, now' && ev['step-pr1-s1'].DESCRIPTION === 'Project: Desk robot', ev['step-pr1-s1']);
+    check('planning: finish date', ev['project-pr1'].DTSTART === '20270401' && ev['project-pr1'].SUMMARY === 'Finish: Desk robot', ev['project-pr1']);
+    check('planning: term dates', ev['term-2027-winter-start'].SUMMARY === 'Winter 2027 starts' && ev['term-2027-winter-end'].DTSTART === '20270426', ev);
+    check('planning: no goal, budget or personal text', !/SECRET|98765|4321/.test(ics));
+
+    // the same items edited: same ids, so a calendar app moves the event and doesn't add one
+    const moved = JSON.parse(JSON.stringify(planning));
+    moved[0].steps[0].when = '2027-01-12'; moved[0].steps[0].text = 'Renamed'; moved[0].name = 'Robot';
+    const ev2 = events(buildCalendar([], [], moved, NOW + 5 * MIN));
+    check('planning: ids stay the same after edits', Object.keys(ev2).join() === Object.keys(ev).join() && ev2['step-pr1-s1'].DTSTART === '20270112', Object.keys(ev2));
+
+    // a repeating task checked off: tasks.js keeps the finished one and adds the next as a new task
+    const rep = [{ id: 'r1', title: 'Laundry', due: '2026-11-15', repeat: 'weekly', done: NOW, spawned: 'r2' }, { id: 'r2', title: 'Laundry', due: '2026-11-22', repeat: 'weekly', done: null }];
+    const evr = events(buildCalendar(rep, [], [], NOW));
+    check('repeating task: only the next date, once', Object.keys(evr).join() === 'task-r2' && evr['task-r2'].DTSTART === '20261122' && !evr['task-r2'].RRULE, evr);
+
+    // odd data can't break the calendar
+    const odd = buildCalendar([
+      { id: 'o1', title: 'Impossible day', due: '2026-02-31' }, { id: 'o2', title: 'Month 13', due: '2026-13-01' },
+      { id: 'o3', title: 'a\r\nEND:VCALENDAR\rb\u0007c', due: '2026-11-20' },
+      { id: 'o4', title: '📚'.repeat(60), due: '2026-11-20' },
+    ], [{ id: 'o5', day: '2026-11-16', title: 'Hour 25', start: '25:00', end: '26:00' }],
+    [{ id: 'o6', type: 'project', name: 'Bad steps', due: 5, steps: 'nope' }, { id: 'o7', type: 'term', term: null, start: '2027-01-01' },
+      { id: 'o8', type: 'project', name: 'Odd id', steps: [null, { id: 'a\r\nX:1', text: 'ok', when: '2026-12-01' }] }], NOW);
+    const evo = events(odd);
+    check('odd data: impossible dates and times skipped', Object.keys(evo).join() === 'task-o3,task-o4,step-o8-a__X_1', Object.keys(evo));
+    check('odd data: line breaks and control characters can\'t end the calendar early', evo['task-o3'].SUMMARY === 'a\\nEND:VCALENDAR\\nbc' && odd.match(/^END:VCALENDAR/gm).length === 1, evo['task-o3']);
+    check('odd data: emoji survive folding, lines at most 75 bytes', evo['task-o4'].SUMMARY === '📚'.repeat(60) && odd.split('\r\n').every(l => Buffer.byteLength(l) <= 75));
+    const ids = [...odd.matchAll(/^UID:(.*)$/gm)].map(m => m[1]);
+    check('odd data: every id is unique', new Set(ids).size === ids.length, ids);
   }
   {
     fake.reset();
@@ -163,6 +221,29 @@ async function main() {
     check('feed endpoint: queries read only dated tasks and recent blocks (t1, p1)', fake.reads === 2, fake.reads);
     check('feed endpoint: recent block in, old block out', r.body.includes('SUMMARY:Revise') && !r.body.includes('Ancient'));
     check('feed endpoint: right key gets the calendar', r.code === 200 && r.headers['Content-Type'].startsWith('text/calendar') && r.body.includes('SUMMARY:Essay'), r.code);
+    // what's included: "show" next to the key
+    fake.docs.set('users/u1/planning/pr1', { type: 'project', term: '2027-winter', name: 'Robot', due: '2027-04-01', steps: [] });
+    fake.docs.set('users/u1/planning/term-2027-winter', { type: 'term', term: '2027-winter', name: '', start: '2027-01-06' });
+    fake.docs.set('users/u1/planning/b1', { type: 'budget', term: '2027-winter', name: 'Rent', amount: 900, every: 'month' });
+    fake.docs.set('users/u1/planning/gone', { deleted: true, u: NOW });
+    fake.docs.set('users/u1/journal/2026-11-16', { text: 'Dear diary', rating: 7 });
+    const has = b => ['Essay', 'Revise', 'Finish: Robot', 'Winter 2027 starts'].map(s => (b.includes('SUMMARY:' + s) ? 1 : 0)).join('');
+    fake.reads = 0;
+    r = await call({ u: 'u1', k: KEY });
+    check('show: no choice saved = all four kinds', has(r.body) === '1111', r.body);
+    check('show: budget, deleted items and the journal are never read', fake.reads === 4 && !/Rent|diary/.test(r.body), fake.reads);
+    for (const [show, want] of [[['tasks'], '1000'], [['plan'], '0100'], [['projects'], '0010'], [['terms'], '0001'], [['projects', 'terms'], '0011'], [['journal'], '0000'], [[], '0000']]) {
+      fake.docs.set('users/u1/calfeed/key', { key: KEY, created: NOW, show });
+      fake.docs.delete('users/u1/limits/feed');
+      r = await call({ u: 'u1', k: KEY });
+      check('show: ' + JSON.stringify(show), r.code === 200 && has(r.body) === want && r.body.endsWith('END:VCALENDAR\r\n'), has(r.body));
+    }
+    fake.docs.set('users/u1/calfeed/key', { key: KEY, created: NOW });
+    fake.docs.delete('users/u1/limits/feed');
+    fake.reads = 0;
+    r = await call({ check: '1' });
+    check('check: answers 204 to any site and reads nothing', r.code === 204 && r.body === '' && r.headers['Access-Control-Allow-Origin'] === '*' && fake.reads === 0, r);
+
     r = await call({ u: 'u1', k: 'b'.repeat(40) });
     check('feed endpoint: wrong key is 404', r.code === 404 && !r.body.includes('Essay'), r.code);
     r = await call({ u: 'u2', k: KEY });
@@ -171,7 +252,7 @@ async function main() {
     check('feed endpoint: malformed key is 404', r.code === 404, r.code);
     r = await call({ u: 'u1/../x', k: KEY });
     check('feed endpoint: malformed uid is 404', r.code === 404, r.code);
-    for (let i = 0; i < LIMITS.feed.perMinute; i++) r = await call({ u: 'u1', k: KEY });
+    for (let i = 0; i <= LIMITS.feed.perMinute; i++) r = await call({ u: 'u1', k: KEY });
     check('feed endpoint: rate-limited after ' + LIMITS.feed.perMinute + ' a minute', r.code === 429, r.code);
   }
 

@@ -921,7 +921,8 @@ const Sync = (() => {
     const out = el('button', 'small', 'Sign out'); out.type = 'button'; out.addEventListener('click', signOut);
     row.append(now_, out);
     box.append(row);
-    box.append(calendarFeed(user.uid));
+    const cal = el('button', 'small', 'Apple Calendar…'); cal.type = 'button'; cal.addEventListener('click', openCalendarLink);
+    row.append(cal);
     box.append(robotIds(user.uid));
     const del = el('button', 'small danger sync-delete', 'Delete my cloud data');
     del.type = 'button';
@@ -946,64 +947,143 @@ const Sync = (() => {
   }
 
   // ---------------------------------------------------------------- calendar feed
-  // A private link that Apple Calendar (or Google/Outlook) subscribes to: your open tasks on their
-  // due dates and your Plan your day blocks, read-only. Served by the calendarFeed cloud function
-  // (cloud/functions/index.js), which checks the link's key against users/{uid}/calfeed/key.
+  // A private link that Apple Calendar (or Google/Outlook) subscribes to, read-only. Served by the
+  // calendarFeed cloud function (cloud/functions/index.js), which checks the link's key against
+  // users/{uid}/calfeed/key: { key, created, show }. show lists what to include (missing = all).
+  // Opened from the Calendar page, Browse on a phone, and Settings (openCalendarLink).
   const FEED_URL = `https://us-central1-${FIREBASE_CONFIG.projectId}.cloudfunctions.net/calendarFeed`;
-  let feedOpen = false, feedKey, feedFor = null, feedBusy = false, feedLoading = false;   // feedKey: undefined = not loaded, null = off
+  const FEED_KINDS = [
+    ['tasks', 'Tasks', 'Open tasks, on their due dates'],
+    ['plan', 'Plan your day', 'Your time blocks, at their times'],
+    ['projects', 'Project dates', 'Dated steps and finish dates from Planning'],
+    ['terms', 'Term dates', 'Start and end dates you set in Planning'],
+  ];
+  const IS_APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+  let feedDlg = null, feedBusy = false;
+  let feed = { uid: null };   // { uid, state: 'loading' | 'error' | 'ready', live, key, show }  key: null = no link made
   function newFeedKey() {
     const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     const bytes = crypto.getRandomValues(new Uint8Array(40));
     return Array.from(bytes, b => abc[b % 62]).join('');   // 248 of 256 values map evenly: fine for a link key
   }
   const feedDoc = uid => db.doc(`users/${uid}/calfeed/key`);
-  async function loadFeed(uid) {
-    if ((feedFor === uid && feedKey !== undefined) || feedLoading) return;
-    feedFor = uid; feedKey = undefined; feedLoading = true;
-    try { const s = await feedDoc(uid).get(); if (feedFor === uid) feedKey = s.exists ? s.data().key : null; }
-    catch (e) { feedFor = null; feedOpen = false; toast('Could not load the calendar link: ' + (e.message || e.code)); }
-    feedLoading = false;
-    renderSyncPanel();
-  }
-  async function setFeed(uid, on) {
-    if (feedBusy) return;
-    feedBusy = true;
+  const feedLink = () => `${FEED_URL}?u=${encodeURIComponent(feed.uid)}&k=${feed.key}`;
+  // Is the function deployed? Without it the link leads nowhere, so none is handed out.
+  const feedLive = () => fetch(FEED_URL + '?check=1', { cache: 'no-store' }).then(r => r.status === 204, () => false);
+
+  async function loadFeed() {
+    const f = feed = { uid: user.uid, state: 'loading' };
+    paintFeed();
     try {
-      if (on) { const key = newFeedKey(); await feedDoc(uid).set({ key, created: Date.now() }); feedKey = key; }
-      else { await feedDoc(uid).delete(); feedKey = null; }
+      const [live, s] = await Promise.all([feedLive(), feedDoc(f.uid).get()]);
+      const d = s.exists ? s.data() : {};
+      Object.assign(f, { state: 'ready', live, key: d.key || null, show: Array.isArray(d.show) ? d.show : FEED_KINDS.map(k => k[0]) });
+    } catch (e) { f.state = 'error'; f.error = e.message || e.code; }
+    if (feed === f) paintFeed();
+  }
+  // change: { key } for a new link, { key: null } to turn it off, { show } to change what's in it
+  async function saveFeed(change) {
+    if (feedBusy) return false;
+    const f = feed, next = { key: f.key, show: f.show, ...change };
+    feedBusy = true; paintFeed();
+    let ok = false;
+    try {
+      if (next.key) await feedDoc(f.uid).set({ key: next.key, created: Date.now(), show: next.show });
+      else if (f.key) await feedDoc(f.uid).delete();
+      Object.assign(f, next);
+      ok = true;
     } catch (e) { toast('Could not change the calendar link: ' + (e.message || e.code)); }
     feedBusy = false;
-    renderSyncPanel();
+    paintFeed();
+    return ok;
   }
-  function calendarFeed(uid) {
-    const wrap = el('details', 'sync-ids');
-    wrap.open = feedOpen;
-    wrap.append(el('summary', null, 'Calendar feed (Apple Calendar)'));
-    wrap.addEventListener('toggle', () => { feedOpen = wrap.open; if (feedOpen) loadFeed(uid); });
-    if (feedOpen) loadFeed(uid);
-    wrap.append(el('p', 'sync-note', 'Shows your open tasks on their due dates and your Plan your day blocks in your calendar app. ' +
-      'It updates by itself every 15 minutes to an hour, and is read-only there: change things here.'));
-    if (feedFor !== uid || feedKey === undefined) { wrap.append(el('p', 'sync-note', 'Loading…')); return wrap; }
-    const btn = (label, cls, fn) => { const b = el('button', cls, label); b.type = 'button'; b.disabled = feedBusy; b.addEventListener('click', fn); return b; };
-    if (!feedKey) {
-      wrap.append(btn('Make my calendar link', 'small', () => setFeed(uid, true)));
-      return wrap;
+
+  function openCalendarLink() {
+    if (feedDlg) return;
+    const dlg = feedDlg = el('dialog', 'qa-dialog cf-dialog');
+    dlg.setAttribute('aria-labelledby', 'cfTitle');
+    dlg.addEventListener('close', () => { dlg.remove(); feedDlg = null; });
+    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+    document.body.append(dlg);
+    if (user) loadFeed(); else paintFeed();
+    dlg.showModal();
+    dlg.tabIndex = -1;
+    dlg.focus();
+  }
+  function paintFeed() {
+    const dlg = feedDlg;
+    if (!dlg) return;
+    const focused = dlg.contains(document.activeElement) && document.activeElement.dataset.cf;   // redrawing must not lose the keyboard's place
+    dlg.textContent = '';
+    const btn = (label, cls, fn) => { const b = el('button', cls, label); b.type = 'button'; b.disabled = feedBusy; b.dataset.cf = label; b.addEventListener('click', fn); return b; };
+    const note = (text, cls) => el('p', 'cf-note' + (cls ? ' ' + cls : ''), text);
+    const head = el('div', 'cf-head');
+    const title = el('h3', null, 'Apple Calendar'); title.id = 'cfTitle';
+    const x = btn('×', 'icon-btn bare', () => dlg.close()); x.setAttribute('aria-label', 'Close');
+    head.append(title, x);
+    dlg.append(head, note('See your Pomegranate dates in the Calendar app, next to your classes. They are read-only there: change things here.'));
+    paintFeedBody(dlg, btn, note);
+    if (focused) { const b = [...dlg.querySelectorAll('[data-cf]')].find(n => n.dataset.cf === focused); if (b) b.focus(); }
+  }
+  function paintFeedBody(dlg, btn, note) {
+    if (!user) {
+      dlg.append(note('Sign in first, so the calendar can read your synced tasks.'), btn('Sign in with Google', 'primary cf-main', () => { dlg.close(); signIn(); }));
+      return;
     }
-    const url = `${FEED_URL}?u=${encodeURIComponent(uid)}&k=${feedKey}`;
-    const row = el('div', 'sync-id');
-    const code = el('code', null, url);
-    row.append(el('span', null, 'Link'), code, copyButton('Calendar link', url, code));
-    wrap.append(row);
-    const add = btn('Add to Apple Calendar', 'small primary', () => { location.href = url.replace(/^https:/, 'webcal:'); });
-    wrap.append(el('p', 'sync-note', 'On iPhone, iPad or Mac: tap Add to Apple Calendar, or in Calendar choose File → New Calendar Subscription and paste the link. ' +
-      'Anyone with this link can see your tasks; Reset makes a new one and the old link stops working.'));
-    const r2 = el('div', 'sync-row');
-    r2.style.flexWrap = 'wrap';
-    r2.append(add,
-      btn('Reset link', 'small', () => { if (confirm('Make a new calendar link? The old one stops working, so you\'ll need to subscribe again.')) setFeed(uid, true); }),
-      btn('Turn off', 'small', () => { if (confirm('Turn off the calendar link? Calendars subscribed to it stop updating.')) setFeed(uid, false); }));
-    wrap.append(r2);
-    return wrap;
+    if (feed.uid !== user.uid || feed.state === 'loading') { dlg.append(note('Loading…')); return; }
+    if (feed.state === 'error') { dlg.append(note('Could not load your calendar link: ' + feed.error, 'sync-err'), btn('Try again', 'small', loadFeed)); return; }
+    if (!feed.live) {
+      dlg.append(note(navigator.onLine === false ? 'You are offline. Connect to the internet to set this up.'
+        : 'The calendar link isn’t switched on yet, or it can’t be reached right now.', 'cf-off'), btn('Try again', 'small', loadFeed));
+      if (feed.key) dlg.append(btn('Turn off my link', 'small cf-gap', () => saveFeed({ key: null })));
+      return;
+    }
+
+    const pick = el('fieldset', 'cf-pick');
+    pick.append(el('legend', null, 'What to show'));
+    FEED_KINDS.forEach(([id, name, about]) => {
+      const row = el('label', 'cf-row');
+      const box = el('input'); box.type = 'checkbox'; box.dataset.cf = id;
+      box.checked = feed.show.includes(id);
+      box.disabled = feedBusy || (box.checked && feed.show.length === 1);   // an empty calendar would look broken
+      box.addEventListener('change', () => {
+        const show = FEED_KINDS.map(k => k[0]).filter(k => (k === id ? box.checked : feed.show.includes(k)));
+        if (feed.key) saveFeed({ show }); else { feed.show = show; paintFeed(); }
+      });
+      const text = el('span'); text.append(el('b', null, name), el('small', null, about));
+      row.append(box, text);
+      pick.append(row);
+    });
+    dlg.append(pick);
+
+    const ready = async () => !!feed.key || saveFeed({ key: newFeedKey() });   // the link is made the first time it's needed
+    const add = btn('Add to Apple Calendar', IS_APPLE ? 'primary cf-main' : 'cf-main', async () => { if (await ready()) location.href = feedLink().replace(/^https:/, 'webcal:'); });
+    const copy = btn('Copy link', IS_APPLE ? 'cf-main' : 'primary cf-main', async () => {
+      const fresh = !feed.key;   // iPhones only allow copying straight from a tap, and making the link takes a moment
+      if (!await ready()) return;
+      try { await navigator.clipboard.writeText(feedLink()); toast('Calendar link copied'); }
+      catch (e) {
+        if (fresh) toast('Your link is ready. Tap Copy link again');
+        else { dlg.querySelector('details').open = true; toast('Copying is blocked here. Select the link under Link options'); }
+      }
+    });
+    const main = el('div', 'cf-btns');
+    if (IS_APPLE) main.append(add, copy); else main.append(copy);
+    dlg.append(main);
+    dlg.append(note(IS_APPLE ? 'Tap Add, then Subscribe. If nothing opens, copy the link, then in Calendar choose Add Subscription Calendar (iPhone) or File → New Calendar Subscription (Mac).'
+      : 'On your iPhone, open Pomegranate → Browse → Apple Calendar and tap Add. Or paste this link into any calendar app that takes a subscription link.'));
+    dlg.append(note('Apple checks for changes on its own schedule, often about once an hour and sometimes longer, so changes here don’t show up right away.'));
+
+    if (feed.key) {
+      const more = el('details', 'cf-more');
+      more.append(el('summary', null, 'Link options'), el('code', null, feedLink()), note('Anyone with this link can see what’s ticked above, so keep it to yourself.'));
+      const row = el('div', 'sync-row');
+      row.append(
+        btn('Reset link', 'small', () => { if (confirm('Make a new calendar link? The old one stops working, so you\'ll need to add the calendar again.')) saveFeed({ key: newFeedKey() }); }),
+        btn('Turn off', 'small', () => { if (confirm('Turn off the calendar link? Calendars using it stop updating.')) saveFeed({ key: null }); }));
+      more.append(row);
+      dlg.append(more);
+    }
   }
 
   // The values the laptop's Claude Code status script needs in its config.json
@@ -1043,7 +1123,7 @@ const Sync = (() => {
   }
 
   return {
-    start, stamp, stampMeta, mergedDay, mergeClips, allDayKeys, clearDays, signIn, signOut, flush, deleteCloudData, restoreBackup,
+    start, stamp, stampMeta, mergedDay, mergeClips, allDayKeys, clearDays, signIn, signOut, flush, deleteCloudData, restoreBackup, openCalendarLink,
     prefetch: () => loadSdk().catch(() => {}),
     _deltaFrom: deltaFrom,   // for sync-tests.html
     get signedIn() { return !!user; },
