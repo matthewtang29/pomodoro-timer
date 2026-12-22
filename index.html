@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- App version: the ?v= on the files below changes with every release so browsers load the new files. -->
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pomegranate · Focus timer, tasks, habits and sleep</title>
 <meta name="description" content="A free study app: a Pomodoro focus timer, a task list sorted by difficulty, a habit tracker, a sleep log and a daily journal. Works offline and syncs across your devices.">
 <link rel="canonical" href="https://matthewtang29.github.io/pomodoro-timer/">
@@ -22,7 +22,7 @@
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.12.15b">
+<link rel="stylesheet" href="style.css?v=2026.12.22a">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -56,6 +56,8 @@
       <h1>Pomegranate</h1>
     </div>
 
+    <button type="button" class="side-add" id="sideAdd" title="Add a task (Ctrl+Space)"><span class="plus-dot" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg></span>Add task</button>
+
     <!-- nav icons: 24px grid, 1.5px strokes, round ends, no fills -->
     <div class="side-tabs" role="tablist" aria-label="View" aria-orientation="vertical">
       <button role="tab" id="tabToday" data-tab="today" aria-selected="false" aria-controls="todayView">
@@ -70,6 +72,9 @@
       <button role="tab" id="tabCal" data-tab="calendar" aria-selected="false" aria-controls="calView">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg><span>Calendar</span>
       </button>
+      <button role="tab" id="tabPlanning" data-tab="planning" aria-selected="false" aria-controls="planningView">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6L4 4v14l5 2 6-2 5 2V6l-5-2zM9 6v14M15 4v14"/></svg><span>Planning</span>
+      </button>
       <button role="tab" id="tabJournal" data-tab="journal" aria-selected="false" aria-controls="journalView">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 20h7M16.5 4.5a2 2 0 0 1 3 3L8.5 18.5 4.5 19.5l1-4z"/></svg><span>Journal</span>
       </button>
@@ -82,7 +87,7 @@
     </div>
 
     <div class="side-projects" id="sideProjectsWrap" hidden>
-      <div class="side-label">Projects</div>
+      <button type="button" class="side-label" data-projtoggle aria-expanded="true" aria-controls="sideProjects"><span>Projects</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
       <div id="sideProjects"></div>
     </div>
 
@@ -151,9 +156,7 @@
 
   <div class="content">
   <div id="saveWarn" class="banner" role="alert" hidden>Couldn't save. Storage is full or blocked. Back up now from Settings.</div>
-  <div id="unsupported" class="banner" hidden>
-    This browser can't connect to the USB desk board, but everything else works, including the timer. To connect the board, use <b>Chrome</b> or <b>Edge</b> on a computer.
-  </div>
+  <button type="button" class="m-back" id="mBack" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Browse</button>
 
   <!-- ============================== TODAY ============================== -->
   <div id="todayView" class="view wide dash" role="tabpanel" aria-labelledby="tabToday" hidden>
@@ -188,7 +191,6 @@
       <div class="db-stack">
         <section class="db-card">
           <div class="db-head"><h3>Habits</h3><span id="dbHabitsPct"></span><button type="button" class="db-link" data-goto="habits">Habits →</button></div>
-          <p class="empty-msg" id="dbHabitsEmpty">No habits yet.</p>
           <div id="dbHabits"></div>
         </section>
 
@@ -229,11 +231,6 @@
       <section class="db-card db-span">
         <div class="db-head"><h3>Points</h3><span id="dbPointsBal"></span></div>
         <div id="dbPoints"></div>
-      </section>
-
-      <section class="db-card db-span">
-        <div class="db-head"><h3>Day rating</h3><span id="dbMoodAvg"></span><button type="button" class="db-link" data-goto="journal">Journal →</button></div>
-        <div class="db-mood" id="dbMood"></div>
       </section>
     </div>
   </div>
@@ -421,18 +418,53 @@
       <div class="seg push" role="group" aria-label="Calendar view">
         <button type="button" data-calview="month" aria-pressed="true">Month</button>
         <button type="button" data-calview="year" aria-pressed="false">Year</button>
-        <button type="button" data-calview="timeline" aria-pressed="false">Timeline</button>
       </div>
     </header>
     <div class="cal-grid" id="calGrid"></div>
     <div class="cal-year" id="calYear" hidden></div>
-    <div class="tl" id="calTimeline" hidden></div>
     <div class="cal-legends" id="calLegends">
       <div class="cal-legend" id="legendMood"><span>Number on the left = day rating</span></div>
       <div class="cal-legend"><span><i class="legend-imp"></i>Green outline = important day</span></div>
       <div class="cal-legend" id="legendScore"><span>Number on the right = productivity score</span></div>
     </div>
     <div class="box pad" id="calDay"></div>
+  </div>
+
+  <!-- ============================== PLANNING ============================== -->
+  <div id="planningView" class="view wide" role="tabpanel" aria-labelledby="tabPlanning" hidden>
+    <header class="page-head">
+      <div class="ph-text">
+        <h2 id="pnTitle"></h2>
+        <p id="pnSub"></p>
+      </div>
+      <div class="pn-pick">
+        <div class="cal-nav pn-year">
+          <button type="button" id="pnPrev" class="icon-btn" aria-label="Previous year"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <b id="pnYear"></b>
+          <button type="button" id="pnNext" class="icon-btn" aria-label="Next year"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
+        <div class="seg" role="group" aria-label="Term">
+          <button type="button" data-pnterm="winter">Winter</button>
+          <button type="button" data-pnterm="spring">Spring</button>
+          <button type="button" data-pnterm="fall">Fall</button>
+        </div>
+      </div>
+    </header>
+    <div class="pn-tabs" role="group" aria-label="Planning section">
+      <button type="button" data-pntab="budget">Budget</button>
+      <button type="button" data-pntab="packing">Packing list</button>
+      <button type="button" data-pntab="recipes">Recipes</button>
+      <button type="button" data-pntab="projects">Projects</button>
+      <button type="button" data-pntab="personal">Personal</button>
+      <button type="button" data-pntab="timeline">Timeline</button>
+    </div>
+    <div class="pn-body" id="pnBody"></div>
+    <div class="tl" id="calTimeline" hidden></div>
+    <div class="pn-more" id="pnMore">
+      <button type="button" class="small" id="pnExport">Save this term to a file</button>
+      <button type="button" class="small" id="pnImport">Load a plan from a file</button>
+      <input type="file" id="pnFile" accept="application/json,.json" hidden>
+    </div>
   </div>
 
   <!-- ============================== JOURNAL ============================== -->
@@ -527,9 +559,9 @@
       </div>
     </form>
 
-    <p class="empty-msg" id="habitEmpty">No habits yet. Add one above, then tap a day to mark it ✓ yes, tap again for ✕ no, and once more to clear it.</p>
+    <p class="empty-msg" id="habitEmpty">Add your own habits above, then tap a day to mark it ✓ yes, tap again for ✕ no, and once more to clear it.</p>
     <div class="hb-wrap" id="habitGrid"></div>
-    <p class="hb-help">Tap a day: ✓ yes → ✕ no → blank. Tap a habit's name to rename it.</p>
+    <p class="hb-help">Tap a day: ✓ yes → ✕ no → blank. Tap a habit's name to rename it. Journal fills in by itself: a day turns green once you write, with your day rating in the box.</p>
   </div>
 
   <!-- ============================== SLEEP ============================== -->
@@ -572,8 +604,27 @@
       <div class="s-plot" id="sPlot"></div>
     </section>
   </div>
+
+  <!-- ============================== BROWSE (phones) ============================== -->
+  <div id="browseView" class="view" hidden>
+    <header class="page-head">
+      <div class="ph-text"><h2>Browse</h2></div>
+      <button type="button" class="icon-btn bare" id="browseSettings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+    </header>
+    <div class="br-list" id="browseList"></div>
+    <div id="browseProjectsWrap" hidden>
+      <button type="button" class="side-label" data-projtoggle aria-expanded="true" aria-controls="browseProjects"><span>Projects</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+      <div class="br-list" id="browseProjects"></div>
+    </div>
+  </div>
   </div>
 </div>
+
+<!-- phones: + button and bottom bar (mobile.js adds the other tabs) -->
+<button type="button" class="m-add" id="mAdd" aria-label="Add a task"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<nav class="m-bar" id="mBar" aria-label="Main">
+  <button type="button" data-tab="browse" id="mBrowse" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span>Browse</span></button>
+</nav>
 
 <!-- Quick add (Ctrl+Space anywhere) -->
 <dialog class="qa-dialog" id="qaDialog" aria-labelledby="qaDialogTitle">
@@ -586,7 +637,13 @@
       <button class="primary small" type="submit">Add</button>
     </div>
     <div class="qa-preview" id="qaDialogPreview" aria-live="polite"></div>
-    <p class="qa-help">Due today unless you type a date. <kbd>Enter</kbd> adds it, <kbd>Esc</kbd> closes.
+    <div class="qa-opts qd-opts">
+      <label>Due <input type="date" id="qdDue"></label>
+      <label>Priority <select id="qdPri"><option value="4">Low</option><option value="1">High</option></select></label>
+      <label>Difficulty <select id="qdDiff"></select></label>
+      <label>Repeat <select id="qdRep"></select></label>
+    </div>
+    <p class="qa-help">Due today unless you type a date.<span class="kbd-hint"> <kbd>Enter</kbd> adds it, <kbd>Esc</kbd> closes.</span>
       <button type="button" class="link-btn" id="qaDialogCancel">Cancel</button></p>
   </form>
 </dialog>
@@ -615,27 +672,29 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.12.15b"></script>
-<script src="claudestatus.js?v=2026.12.15b"></script>
-<script src="app.js?v=2026.12.15b"></script>
-<script src="localtimer.js?v=2026.12.15b"></script>
-<script src="notify.js?v=2026.12.15b"></script>
-<script src="score.js?v=2026.12.15b"></script>
-<script src="analytics.js?v=2026.12.15b"></script>
-<script src="tasks.js?v=2026.12.15b"></script>
-<script src="calendar.js?v=2026.12.15b"></script>
-<script src="journal.js?v=2026.12.15b"></script>
-<script src="journalvideo.js?v=2026.12.15b"></script>
-<script src="habits.js?v=2026.12.15b"></script>
-<script src="sleep.js?v=2026.12.15b"></script>
-<script src="dashboard.js?v=2026.12.15b"></script>
-<script src="points.js?v=2026.12.15b"></script>
-<script src="sync.js?v=2026.12.15b"></script>
-<script src="livesync.js?v=2026.12.15b"></script>
-<script src="push.js?v=2026.12.15b"></script>
-<script src="theme.js?v=2026.12.15b"></script>
-<script src="shortcuts.js?v=2026.12.15b"></script>
-<script src="minitimer.js?v=2026.12.15b"></script>
-<script src="main.js?v=2026.12.15b"></script>
+<script src="boardsync.js?v=2026.12.22a"></script>
+<script src="claudestatus.js?v=2026.12.22a"></script>
+<script src="app.js?v=2026.12.22a"></script>
+<script src="localtimer.js?v=2026.12.22a"></script>
+<script src="notify.js?v=2026.12.22a"></script>
+<script src="score.js?v=2026.12.22a"></script>
+<script src="analytics.js?v=2026.12.22a"></script>
+<script src="tasks.js?v=2026.12.22a"></script>
+<script src="calendar.js?v=2026.12.22a"></script>
+<script src="planning.js?v=2026.12.22a"></script>
+<script src="journal.js?v=2026.12.22a"></script>
+<script src="journalvideo.js?v=2026.12.22a"></script>
+<script src="habits.js?v=2026.12.22a"></script>
+<script src="sleep.js?v=2026.12.22a"></script>
+<script src="dashboard.js?v=2026.12.22a"></script>
+<script src="points.js?v=2026.12.22a"></script>
+<script src="sync.js?v=2026.12.22a"></script>
+<script src="livesync.js?v=2026.12.22a"></script>
+<script src="push.js?v=2026.12.22a"></script>
+<script src="theme.js?v=2026.12.22a"></script>
+<script src="shortcuts.js?v=2026.12.22a"></script>
+<script src="minitimer.js?v=2026.12.22a"></script>
+<script src="mobile.js?v=2026.12.22a"></script>
+<script src="main.js?v=2026.12.22a"></script>
 </body>
 </html>

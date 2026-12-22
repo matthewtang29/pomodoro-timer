@@ -145,6 +145,29 @@ service cloud.firestore {
         }
       }
 
+      // ---------------------------------------------------------------- planning/{itemId}
+      // rule                                         | written by
+      // idOk(itemId)                                 | planning.js pnAdd(): newId(), or 'term-2027-winter'
+      // tomb(d)                                      | sync.js flushPlanning(): { deleted: true, u: tomb.planning[id] }
+      // term, type: string <= 32                     | planning.js: '2027-winter', PN_TYPES
+      // name: string <= 2000                         | planning.js (empty for a term)
+      // ingredients: string <= 50000                 | recipes
+      // steps: string <= 50000 or list <= 1000       | recipes (text) / projects ([{ id, text, when, done }])
+      // u: number (or missing)                       | sync.js stamp()
+      // <= 31 keys                                   | the item + su
+      match /planning/{itemId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && idOk(itemId) && suOk(request.resource.data) && (tomb(request.resource.data) || planItem(request.resource.data));
+        function planItem(d) {
+          return d.size() <= 31 && d.get('term', null) is string && d.term.size() <= 32
+            && d.get('type', null) is string && d.type.size() <= 32
+            && d.get('name', null) is string && d.name.size() <= 2000
+            && optStr(d, 'ingredients', 50000) && optStr(d, 'goal', 5000) && optStr(d, 'link', 5000)
+            && (d.get('steps', null) == null || (d.steps is string && d.steps.size() <= 50000) || (d.steps is list && d.steps.size() <= 1000))
+            && optNum(d, 'u');
+        }
+      }
+
       // ---------------------------------------------------------------- days/{YYYY-MM-DD}__{deviceId}
       // rule                                         | written by
       // id = date + '__' + device                    | sync.js flush(): col('days').doc(`${date}__${deviceId}`)

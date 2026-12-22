@@ -356,8 +356,9 @@ function refreshTaskViews() {
   if (!$('todayView').hidden && typeof renderDashboard === 'function') renderDashboard();
   renderTimerTask();
   renderProjectLists();
+  paintTaskSheet();   // mobile.js
   if (focusSub) {   // keep typing: put the cursor back in the "add a subtask" box
-    const box = [...document.querySelectorAll('[data-sub-input]')].find(i => i.dataset.subInput === focusSub && i.offsetParent);
+    const box = [...(taskSheet ? taskSheet.dlg : document).querySelectorAll('[data-sub-input]')].find(i => i.dataset.subInput === focusSub && i.offsetParent);
     if (box) box.focus();
     focusSub = null;
   }
@@ -578,6 +579,15 @@ function renderTasks() {
   renderSideNav();
 }
 
+// The Projects list folds shut from its heading. Kept on this device.
+const PROJ_FOLD_KEY = 'pomodoro-projects-folded';
+let projectsFolded = (() => { try { return localStorage.getItem(PROJ_FOLD_KEY) === '1'; } catch (e) { return false; } })();
+document.querySelectorAll('[data-projtoggle]').forEach(b => b.addEventListener('click', () => {
+  projectsFolded = !projectsFolded;
+  safeSetItem(PROJ_FOLD_KEY, projectsFolded ? '1' : '0');
+  renderSideNav();
+}));
+
 // Sidebar: open-task count on the Tasks tab, and the project list (click to filter)
 function renderSideNav() {
   const today = todayKey();
@@ -585,11 +595,12 @@ function renderSideNav() {
   const dueNow = open.filter(t => t.due && t.due <= today).length;
   $('tabTaskCount').textContent = dueNow || '';
   const ps = projects();
-  const box = $('sideProjects');
-  box.textContent = '';
-  $('sideProjectsWrap').hidden = !ps.length;
+  const boxes = [$('sideProjects'), $('browseProjects')];   // the sidebar, and Browse on a phone
+  boxes.forEach(b => { b.textContent = ''; b.hidden = projectsFolded; });
+  $('sideProjectsWrap').hidden = $('browseProjectsWrap').hidden = !ps.length;
+  document.querySelectorAll('[data-projtoggle]').forEach(b => b.setAttribute('aria-expanded', String(!projectsFolded)));
   ps.sort((x, y) => pinnedProjects.has(y) - pinnedProjects.has(x));   // pinned first, each part still A–Z
-  ps.forEach(p => {
+  boxes.forEach(box => ps.forEach(p => {
     const pinned = pinnedProjects.has(p);
     const n = open.filter(t => t.project === p).length;
     const b = el('button', 'side-proj');
@@ -602,7 +613,7 @@ function renderSideNav() {
       showTab('tasks');
     });
     box.append(b);
-  });
+  }));
   renderTaskTitle();
 }
 
@@ -678,7 +689,11 @@ function taskRow(t, opts = {}) {
   check.addEventListener('click', () => setTaskDone(t.id, !t.done));
 
   const body = el('div', 't-body');
-  body.append(el('div', 't-title', t.title));
+  const title = el('button', 't-title', t.title);
+  title.type = 'button';
+  title.title = 'Open this task';
+  title.addEventListener('click', () => openTaskSheet(t.id));   // mobile.js
+  body.append(title);
   // "#ece150 · hard · Fri · Every week"
   const meta = el('div', 't-meta');
   if (t.project) meta.append(el('span', 'proj', '#' + t.project));
@@ -738,7 +753,7 @@ function taskRow(t, opts = {}) {
 }
 
 // Inline editor for a task
-function taskEditor(t, onClose) {
+function taskEditor(t, onClose, focusTitle = true) {
   const close = () => { editingId = null; if (onClose) onClose(); else renderTasks(); };
   const box = el('form', 'task-edit');
   const title = el('input', 'te-title');
@@ -766,7 +781,7 @@ function taskEditor(t, onClose) {
   const cancel = el('button', 'small', 'Cancel'); cancel.type = 'button';
   const del = el('button', 'small danger', 'Delete'); del.type = 'button';
   cancel.addEventListener('click', close);
-  del.addEventListener('click', () => { editingId = null; deleteTask(t.id); });
+  del.addEventListener('click', () => { editingId = null; deleteTask(t.id); if (onClose) onClose(); });
   buttons.append(save, cancel, el('span', 'spacer'), del);
 
   box.addEventListener('submit', e => {
@@ -787,7 +802,7 @@ function taskEditor(t, onClose) {
   });
   box.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   box.append(title, opts, buttons);
-  setTimeout(() => title.focus(), 0);
+  if (focusTitle) setTimeout(() => title.focus(), 0);
   return box;
 }
 

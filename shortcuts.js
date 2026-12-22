@@ -25,6 +25,24 @@ function qaDialogProject(p) {
   return p.project || $('qaDialogProj').value.trim().replace(/^#+\s*/, '');
 }
 
+// Due, priority, difficulty and repeat: the controls under the box, unless typed in the text
+let qdPicked = {};   // controls the person changed; the rest follow the text
+DIFF_VALUES.forEach(v => $('qdDiff').append(new Option(DIFF_LABEL[v], v)));
+[['', 'Never'], ...Object.entries(REPEAT_LABEL)].forEach(([v, l]) => $('qdRep').append(new Option(l, v)));
+[['qdDue', 'due'], ['qdPri', 'priority'], ['qdDiff', 'difficulty'], ['qdRep', 'repeat']].forEach(([id, key]) => {
+  $(id).addEventListener('change', () => {
+    qdPicked[key] = key === 'priority' || key === 'difficulty' ? Number($(id).value) : $(id).value;
+    quickAddPreview();
+  });
+});
+function qaDialogFields() {
+  const p = parseQuickAdd($('qaDialogInput').value);
+  return {
+    title: p.title, due: p.due || qdPicked.due || todayKey(), priority: p.priority || qdPicked.priority || 4,
+    difficulty: p.difficulty || qdPicked.difficulty || 3, project: qaDialogProject(p), repeat: p.repeat || qdPicked.repeat || '',
+  };
+}
+
 function fillProjectChoices() {
   const dl = $('qaDialogProjList');
   dl.textContent = '';
@@ -36,15 +54,16 @@ function quickAddPreview() {
   box.textContent = '';
   const raw = $('qaDialogInput').value;
   // with nothing typed yet it still shows what a task gets by default (due today, low, medium)
-  const p = parseQuickAdd(raw);
-  const due = p.due || todayKey();
+  const p = qaDialogFields();
+  const due = p.due;
+  $('qdDue').value = p.due; $('qdPri').value = isHigh(p) ? '1' : '4'; $('qdDiff').value = String(p.difficulty); $('qdRep').value = p.repeat;
   if (raw.trim()) box.append(el('span', 'chip title', p.title ? `“${p.title}”` : 'Add a task name'));
   box.append(el('span', 'chip', 'Due ' + fmtDue(due)));
   if (p.repeat) box.append(el('span', 'chip', REPEAT_LABEL[p.repeat]));
   box.append(el('span', 'chip pri-chip ' + ((p.priority || 4) <= 2 ? 'hi' : 'lo'), priLabel(p.priority || 4)));
   const d = p.difficulty || 3;
   const dc = el('span', 'chip'); dc.append(diffDots(d), DIFF_LABEL[d]); box.append(dc);
-  const proj = qaDialogProject(p);
+  const proj = p.project;
   if (proj) box.append(el('span', 'chip', '# ' + proj));
 }
 
@@ -52,6 +71,7 @@ function openQuickAdd() {
   const dlg = $('qaDialog');
   if (dlg.open) return;
   $('qaDialogInput').value = '';
+  qdPicked = {};
   $('qaDialogProj').value = (!$('tasksView').hidden && projFilter) || '';
   fillProjectChoices();
   quickAddPreview();
@@ -123,9 +143,8 @@ $('qaDialogInput').addEventListener('input', quickAddPreview);
 $('qaDialogProj').addEventListener('input', quickAddPreview);
 $('qaDialogForm').addEventListener('submit', e => {
   e.preventDefault();
-  const p = parseQuickAdd($('qaDialogInput').value);
-  if (!p.title) { $('qaDialogInput').focus(); return; }
-  const fields = { title: p.title, due: p.due || todayKey(), priority: p.priority, difficulty: p.difficulty, project: qaDialogProject(p), repeat: p.repeat };
+  const fields = qaDialogFields();
+  if (!fields.title) { $('qaDialogInput').focus(); return; }
   if (IS_POPUP) { popupAdd(fields); return; }
   const t = addTask(fields);
   $('qaDialog').close();

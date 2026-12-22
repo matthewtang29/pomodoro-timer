@@ -3,12 +3,14 @@
 A study planner and Pomodoro timer web app. The timer runs in the app itself, on computers and phones. It also plans tasks, keeps a daily journal, habits and sleep log, and tracks study time with a productivity score. On a computer it can also drive my custom USB desk board, which shows the task list and Claude Code status.
 
 ## Features
-- **Today tab:** one page for the day: focus time against your goal, score, tasks due (tick them off here), last night's sleep, and the past 7 days of focus, sleep, habits and day ratings
+- **Today tab:** one page for the day: focus time against your goal, score, tasks due (tick them off here), last night's sleep, and the past 7 days of focus, sleep and habits (the Journal habit shows each day's rating)
 - **Timer tab:** the built-in timer runs sessions in the app (also on phones), with focus time, tracking, scores, and notifications. Pick a task to work on and focus time is credited to it
 - **Synced sessions:** start a session on one device and it runs on all your signed-in devices; pause, resume or exit from any of them
 - **Timer alerts:** a notification on every device when a focus block, break, or session ends, even when the app is closed (via a small cloud function), plus an option to keep the screen awake during sessions
 - **Tasks tab:** a Todoist-style task list with natural-language quick add (`Lab report fri !high d3 #ECE140`, `Gym every mon`), priorities, easy / medium / hard difficulty, projects, repeating tasks, and subtasks you can tick off on the Tasks tab, in the Calendar, or under the timer while you focus
-- **Calendar tab:** month view of tasks due, each day's productivity score, hours slept, and your day rating (show both, productivity, or day rating)
+- **Calendar tab:** month and year views of tasks due, each day's productivity score, hours slept, and your day rating (show both, productivity, or day rating)
+- **Planning tab:** one plan per term (Winter, Spring, Fall of any year): a budget with one-time, weekly and monthly costs, a packing list by category, recipes, projects with steps, a personal list and the year timeline. Everything is edited in place, a new term can copy an old one, and a plan can be saved to or loaded from a file
+- **Phone layout:** a bottom bar (Today, Tasks, Timer, Calendar, Browse), a + button to add a task from anywhere, and a card for each task when you tap it
 - **Journal tab:** write about your day and rate it out of 10 (a single number or a range such as 4–7; the rating is optional, so a day can be just notes). Ratings color the calendar (1–3 red, 4–5 orange, 6–8 yellow, 9–10 green); a range counts as its midpoint in the averages and unrated days are left out. Kept separate from the productivity score. **Important days:** press **☆ Mark as important** (in the journal, or on a day in the calendar) to star a day you want to come back to: it gets a gold ring and ★ on the calendar, a gold card in the entry list, and **★ Important only** filters the list down to starred days. **Moods:** tag a day with any of Happy, Fun, Excited, Grateful, Calm, Studious, Productive, Reflective, Tired, Stressed, Anxious, Sad, Angry or Sick; they show as chips in the entry list and the calendar's day panel, and as icons in the calendar cells on wider screens. A star or a mood on its own is enough to keep an entry. **Video journal:** press **Record video** under Notes, talk to the camera, press **Stop** and the clip is saved to that day (no file picker, no upload). Several clips a day; each one plays in the entry, can be downloaded (`journal-2026-11-16-1.mp4`) and deleted with Undo. No camera, or camera blocked? It offers audio only. Clips are stored only on the device that recorded them (IndexedDB), MP4 where the browser can record it (Safari, recent Chrome) and WebM otherwise, at about 8 MB a minute, up to 15 minutes each. A recording stops and saves itself when you leave the Journal, change the date or the app goes into the background, and one cut off by a crash or reload is recovered on the next start. Only each clip's date, length and size sync with the entry; other devices show it as recorded on another device
 - **Habits tab:** a monthly grid, one row per habit; click a box to cycle empty → ✓ → ✕
 - **Sleep tab:** bedtime and wake time for each night, filed under the morning you woke up, with a Day / Week / Month / 6 months / Year chart and averages
@@ -81,7 +83,9 @@ analytics.js                    Study time tracking, backup / restore / export, 
 score.js                        Session and daily productivity scores
 dashboard.js                    Today tab
 tasks.js                        Tasks tab and quick-add parser
-calendar.js                     Calendar tab
+calendar.js                     Calendar tab, and the year timeline shown in Planning
+planning.js                     Planning tab (term budgets, packing, recipes, projects, personal)
+mobile.js                       Phone bottom bar, Browse page and task card
 journal.js                      Journal tab (day ratings, moods, important days)
 journalvideo.js                 Journal video and audio clips (recording, IndexedDB storage, recovery)
 habits.js                       Habits tab

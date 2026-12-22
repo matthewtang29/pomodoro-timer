@@ -21,6 +21,7 @@
 //                users/{uid}/habits/{habitId}
 //                users/{uid}/sleep/{YYYY-MM-DD}
 //                users/{uid}/plan/{blockId}      (Plan your day time blocks, dashboard.js)
+//                users/{uid}/planning/{itemId}   (Planning page, planning.js)
 //                users/{uid}/days/{YYYY-MM-DD}__{deviceId}
 //                users/{uid}/meta/settings
 //                users/{uid}/robot/claude   (Claude Code status for the desk robot: written by the
@@ -59,7 +60,7 @@ const Sync = (() => {
 
   // ---------------------------------------------------------------- change tracking (always on)
   // prev: last known JSON of each item (without its "u"), to notice what changed on save
-  const prev = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };
+  const prev = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {}, planning: {} };
   // study day -> when it was removed here. Its cloud marker carries this time, not the upload
   // time: a marker stamped later than the day the running timer re-created meanwhile came back
   // and deleted that day again, over and over, so a session's focus never added up.
@@ -68,9 +69,10 @@ const Sync = (() => {
   tomb.habits = tomb.habits || {};
   tomb.sleep = tomb.sleep || {};
   tomb.plan = tomb.plan || {};
+  tomb.planning = tomb.planning || {};
   let remoteDays = read(LS.remote, {});                      // deviceId -> { date: day }
   let metaU = read(LS.metaU, 0);
-  const dirty = { tasks: new Set(), journal: new Set(), days: new Set(), habits: new Set(), sleep: new Set(), plan: new Set(), meta: false };
+  const dirty = { tasks: new Set(), journal: new Set(), days: new Set(), habits: new Set(), sleep: new Set(), plan: new Set(), planning: new Set(), meta: false };
   // While writing changes that came from elsewhere (the cloud, a backup), the saves must not
   // look like fresh local edits. A Set: only those ids are taken as-is; anything else that
   // changed is a real local edit not saved yet (e.g. focus time ticking on the linked task)
@@ -86,6 +88,7 @@ const Sync = (() => {
     if (kind === 'habits') return habits.items;
     if (kind === 'sleep') return sleepLog.entries;
     if (kind === 'plan') return dayPlan.blocks;
+    if (kind === 'planning') return planning.items;
     return store.days;
   }
 
@@ -127,7 +130,8 @@ const Sync = (() => {
   // time (or 1) so other devices accept them, without making them look newer than they are.
   function withTimes(data) {
     const lists = [data.tasks && data.tasks.items, data.journal && data.journal.entries,
-      data.habits && data.habits.items, data.sleep && data.sleep.entries, data.plan && data.plan.blocks];
+      data.habits && data.habits.items, data.sleep && data.sleep.entries, data.plan && data.plan.blocks,
+      data.planning && data.planning.items];
     lists.forEach(l => Object.values(l || {}).forEach(it => {
       if (it && typeof it === 'object' && !it.u) it.u = it.updated || it.created || 1;
     }));
@@ -156,6 +160,7 @@ const Sync = (() => {
       ['habits', data.habits && data.habits.items, saveHabits],
       ['sleep', data.sleep && data.sleep.entries, saveSleep],
       ['plan', data.plan && data.plan.blocks, savePlan],
+      ['planning', data.planning && data.planning.items, savePlanning],
       ['days', data.analytics && data.analytics.days, () => saveStore(true)],
     ];
     try {
@@ -194,7 +199,7 @@ const Sync = (() => {
   }
 
   function primePrev() {
-    ['tasks', 'journal', 'days', 'habits', 'sleep', 'plan'].forEach(kind => {
+    ['tasks', 'journal', 'days', 'habits', 'sleep', 'plan', 'planning'].forEach(kind => {
       for (const [id, item] of Object.entries(itemsOf(kind))) prev[kind][id] = bare(item);
     });
   }
@@ -234,7 +239,7 @@ const Sync = (() => {
   let sdkPromise = null;
   let unsubs = [];
   let firstLoaded = {};
-  let remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };   // the cloud's "u" per doc
+  let remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {}, planning: {} };   // the cloud's "u" per doc
   let flushTimer = null, flushing = false;
   let state = 'off', lastSynced = 0, lastError = '';
   let justSignedIn = false;   // show the welcome message only right after pressing Sign in
@@ -306,7 +311,7 @@ const Sync = (() => {
   // own copy in localStorage and only needs the changes. The cache would be a second full copy of
   // the account on the device, its queued offline writes would replay alongside the app's own
   // retries, and an account switch or "Delete my cloud data" would also have to clear it.
-  const SYNC_KINDS = ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'];
+  const SYNC_KINDS = ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan', 'planning'];
   const FULL_EVERY = 30 * 864e5;
   const deltaKey = kind => 'pomodoro-sync-delta-' + kind;   // { uid, mark, full, u, v }
   // v: marks saved before v2 are dropped, so each device reads everything once more. A window
@@ -321,7 +326,7 @@ const Sync = (() => {
   const suOf = data => (data && data.su && typeof data.su.toMillis === 'function' ? data.su.toMillis() : null);
   function loadDelta(uid) {
     delta = {}; fullRead = {};
-    remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {} };
+    remoteU = { tasks: {}, journal: {}, days: {}, habits: {}, sleep: {}, plan: {}, planning: {} };
     SYNC_KINDS.forEach(kind => {
       const s = read(deltaKey(kind), null);
       if (!s || s.uid !== uid || typeof s.mark !== 'number' || s.v !== DELTA_V) return;   // another account's, none, or older
@@ -379,6 +384,7 @@ const Sync = (() => {
     write(LS.enabled, true);
     write(LS.uid, u.uid);
     firstLoaded = {};
+    planningOff = false;
     loadDelta(u.uid);   // remoteU and marks this device saved for this account, if any
     setState('syncing');
     listen();
@@ -409,7 +415,7 @@ const Sync = (() => {
       const from = deltaFrom(delta[kind], t);
       fullRead[kind] = from === null;
       const q = from === null ? col(kind) : col(kind).where('su', '>=', fb.firestore.Timestamp.fromMillis(from));
-      return q.onSnapshot(s => onSnap(kind, s), err);
+      return q.onSnapshot(s => onSnap(kind, s), kind === 'planning' ? e => (e && e.code === 'permission-denied' ? planningDenied() : err(e)) : err);
     });
   }
 
@@ -457,12 +463,13 @@ const Sync = (() => {
       habits.items = {}; saveHabits();
       sleepLog.entries = {}; saveSleep();
       dayPlan.blocks = {}; savePlan();
+      planning.items = {}; savePlanning();
       store = { v: 1, days: {} }; liveSession = null; saveStore(true);
     } finally { applying = false; }
     Object.keys(tomb).forEach(k => { tomb[k] = {}; });
     write(LS.tomb, tomb);
     metaU = 0; write(LS.metaU, 0);   // take the account's goal
-    ['tasks', 'journal', 'days', 'habits', 'sleep', 'plan'].forEach(k => dirty[k].clear()); dirty.meta = false;
+    ['tasks', 'journal', 'days', 'habits', 'sleep', 'plan', 'planning'].forEach(k => dirty[k].clear()); dirty.meta = false;
     adoptOwnDays = true;   // load this device's study history if this account already has some
     refreshViews();
   }
@@ -620,6 +627,7 @@ const Sync = (() => {
         if (kind === 'habits') saveHabits();
         if (kind === 'sleep') saveSleep();
         if (kind === 'plan') savePlan();
+        if (kind === 'planning') savePlanning();
         if (kind === 'days') write(LS.remote, remoteDays);
         write(LS.tomb, tomb);
       }
@@ -641,7 +649,8 @@ const Sync = (() => {
     if (!firstLoaded[kind]) {
       firstLoaded[kind] = true;
       queueLocalNewer(kind);
-      if (['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => firstLoaded[k])) {
+      if (kind === 'planning') schedule(1000);   // not waited for below: see flushPlanning
+      else if (['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => firstLoaded[k])) {
         flush().then(() => {
           if (justSignedIn) toast('Sync is on: tasks, journal and history now sync across your devices');
           justSignedIn = false;
@@ -684,6 +693,7 @@ const Sync = (() => {
       if (!$('calView').hidden) renderCalendar();
       if (!$('journalView').hidden && !jDirty) renderJournal();
       if (!$('habitsView').hidden) renderHabits();
+      refreshPlanning();
       if (!$('sleepView').hidden && !$('sleepForm').contains(document.activeElement)) renderSleep();
       renderTimerTask();
       renderProjectLists();
@@ -698,8 +708,43 @@ const Sync = (() => {
     flushTimer = setTimeout(flush, ms);
   }
 
+  // The Planning page is sent on its own, apart from everything else. Its folder needs the rule in
+  // cloud/firestore.rules; until that is published the cloud refuses it, and one refused doc fails
+  // its whole batch. Kept apart, tasks and the rest sync as usual and planning stays on this device
+  // (still marked as changed), then uploads the first time the app opens after the rule is there.
+  let planningOff = false, planningBusy = null;
+  function planningDenied() { planningOff = true; }
+  async function flushPlanning() {
+    if (!user || planningOff || !firstLoaded.planning) return;
+    if (planningBusy) return planningBusy;
+    const ids = [...dirty.planning];
+    if (!ids.length) return;
+    const ops = ids.map(id => {
+      const it = planning.items[id];
+      return it ? [id, clean(it)] : tomb.planning[id] ? [id, { deleted: true, u: tomb.planning[id] }] : null;
+    }).filter(Boolean);
+    dirty.planning.clear();
+    planningBusy = (async () => {
+      try {
+        for (let i = 0; i < ops.length; i += 400) {
+          const b = db.batch();
+          ops.slice(i, i + 400).forEach(([id, data]) => b.set(col('planning').doc(id), { ...data, su: serverTime() }));
+          await b.commit();
+        }
+      } catch (e) {
+        ids.forEach(id => dirty.planning.add(id));
+        if (e && e.code === 'permission-denied') planningDenied();
+        else setTimeout(() => schedule(2000), 30000);
+        return;
+      } finally { planningBusy = null; }
+      if (dirty.planning.size) schedule(2000);   // changed while this was being sent
+    })();
+    return planningBusy;
+  }
+  const flush = () => Promise.all([flushMain(), flushPlanning()]).then(() => {});
+
   let inflight = null;   // the batch being sent, so a second flush() can wait for it
-  async function flush() {
+  async function flushMain() {
     clearTimeout(flushTimer);
     flushTimer = null;
     if (!user) return;
@@ -798,7 +843,7 @@ const Sync = (() => {
   // This device keeps its own copy (Back up / Clear in Settings handle that).
   // ('robot' holds the laptop-written Claude Code status and 'limits' the cloud function's rate-limit
   // counters; the rules allow the owner to delete both, for this)
-  const CLOUD_KINDS = ['tasks', 'journal', 'habits', 'sleep', 'plan', 'days', 'meta', 'devices', 'live', 'relay', 'push', 'robot', 'limits', 'calfeed'];
+  const CLOUD_KINDS = ['tasks', 'journal', 'habits', 'sleep', 'plan', 'planning', 'days', 'meta', 'devices', 'live', 'relay', 'push', 'robot', 'limits', 'calfeed'];
   async function deleteCloudData() {
     if (!user) return;
     if (!confirm('Delete all your Pomegranate data from the cloud and remove your sign-in?\n\n' +
@@ -813,6 +858,7 @@ const Sync = (() => {
       if (typeof Push !== 'undefined') await Push.forget();
       if (typeof ClaudeStatus !== 'undefined') ClaudeStatus.onAuth(null, null);   // stop reading the robot doc
       for (const kind of CLOUD_KINDS) {
+        if (kind === 'planning' && planningOff) continue;   // never got there
         const snap = await db.collection(`users/${u.uid}/${kind}`).get();
         const refs = snap.docs.map(d => d.ref);
         for (let i = 0; i < refs.length; i += 400) {
@@ -978,6 +1024,7 @@ const Sync = (() => {
   }
   function queueAll() {
     ['tasks', 'journal', 'days', 'habits', 'sleep', 'plan'].forEach(k => queueLocalNewer(k));
+    if (firstLoaded.planning) queueLocalNewer('planning');
   }
 
   // ---------------------------------------------------------------- start

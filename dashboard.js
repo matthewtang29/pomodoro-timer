@@ -1,6 +1,7 @@
 // ================================================================= TODAY
 // One page that sums up the day and the week before it: focus, score, tasks due,
-// last night's sleep, and the past 7 days of focus, sleep, habits and day ratings.
+// last night's sleep, and the past 7 days of focus, sleep and habits (Journal, with the day
+// ratings, is the first habit).
 // Everything here is read from the other pages' data; habits can be ticked off
 // right here, upcoming tasks can be checked off, and today can be planned out as time blocks.
 
@@ -90,13 +91,22 @@ function renderDashboard() {
   const hb = $('dbHabits');
   hb.textContent = '';
   const list = habitList();
-  $('dbHabitsEmpty').hidden = list.length > 0;
-  if (list.length) {
+  {
     const grid = el('div', 'db-hgrid');
     grid.append(el('span'));
     days.forEach(k => grid.append(el('span', 'db-hday' + (k === today ? ' today' : ''), dashDayLabel(k) === 'Today' ? 'T' : dashDayLabel(k).charAt(0))));
     grid.append(el('span'));
-    let yes = 0;
+    let yes = days.filter(journaledOn).length;
+    grid.append(el('span', 'db-hname', 'Journal'));
+    days.forEach(k => {
+      const mark = journalMark(k);
+      const b = el('button', 'db-hcell db-hj' + (mark ? ' yes' : '') + (mark.length > 2 ? ' range' : '') + (k === today ? ' today' : ''), mark);
+      b.type = 'button';
+      b.setAttribute('aria-label', `Journal, ${fmtDay(k, today)}: ${journalMarkLabel(k)}`);
+      b.addEventListener('click', () => openJournal(k));
+      grid.append(b);
+    });
+    grid.append(el('span', 'db-hcount', `${yes}/7`));
     list.forEach(h => {
       grid.append(el('span', 'db-hname', h.name));
       let n = 0;
@@ -119,8 +129,8 @@ function renderDashboard() {
       grid.append(el('span', 'db-hcount', `${n}/7`));
     });
     hb.append(grid);
-    $('dbHabitsPct').textContent = `${Math.round(yes / (list.length * 7) * 100)}% this week`;
-  } else $('dbHabitsPct').textContent = '';
+    $('dbHabitsPct').textContent = `${Math.round(yes / ((list.length + 1) * 7) * 100)}% this week`;
+  }
 
   // ---------------- upcoming tasks
   renderUpcoming();
@@ -131,30 +141,6 @@ function renderDashboard() {
   // ---------------- points (points.js)
   if (typeof renderPointsCard === 'function') renderPointsCard();
 
-  // ---------------- day ratings, past 7 days
-  const mood = $('dbMood');
-  mood.textContent = '';
-  let rated = 0, sum = 0;
-  days.forEach(k => {
-    const e = journalEntry(k);
-    const cell = el('button', 'db-mcell');
-    cell.type = 'button';
-    if (e && e.rating) {
-      const mid = ratingMid(e);
-      rated++; sum += mid;
-      cell.classList.add('m-' + moodBand(mid));
-      cell.append(el('b', null, ratingText(ratingLo(e), ratingHi(e))));
-      cell.setAttribute('aria-label', `${fmtDay(k, today)}: rated ${ratingText(ratingLo(e), ratingHi(e))}`);
-    } else {
-      cell.classList.add('empty');
-      cell.append(el('b', null, '·'));
-      cell.setAttribute('aria-label', `${fmtDay(k, today)}: not rated`);
-    }
-    cell.append(el('span', null, dashDayLabel(k)));
-    cell.addEventListener('click', () => openJournal(k));
-    mood.append(cell);
-  });
-  $('dbMoodAvg').textContent = rated ? `avg ${(sum / rated).toFixed(1)}` : '';
 }
 
 // ================================================================= UPCOMING

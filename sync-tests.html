@@ -53,7 +53,7 @@
 
   // ---------------------------------------------------------------- stand-ins inside the frame
   // Called by a script injected at the top of the frame's <head>, before any app script.
-  const FS = { docs: {}, writes: [], commitDelay: 0, listeners: [], reads: 0 };
+  const FS = { docs: {}, writes: [], commitDelay: 0, listeners: [], reads: 0, noPlanning: false };
   const auth = { currentUser: null, nextUser: null, cb: null };
   window.installFakes = w => {
     const mem = {};
@@ -173,7 +173,8 @@
         const ops = [];
         return {
           set: (r, d) => ops.push(['set', r.path, d]), delete: r => ops.push(['del', r.path]),
-          commit: () => new Promise(res => setTimeout(() => {
+          commit: () => new Promise((res, rej) => setTimeout(() => {
+            if (FS.noPlanning && ops.some(o => o[1].includes('/planning/'))) { rej(Object.assign(new Error('fake refusal'), { code: 'permission-denied' })); return; }
             ops.forEach(([op, p, d]) => (op === 'set' ? put(p, d, true) : del(p, true)));
             res();
           }, FS.commitDelay)),
@@ -350,12 +351,36 @@
     await wait(3500);
     check('removing a block sends a deletion marker', (pcloud(pid) || {}).deleted === true, pcloud(pid));
 
+    group('J: Planning');
+    g("pnGo({ year: 2027, season: 'winter', tab: 'budget' })");
+    const nid = g("pnAdd('budget', { name: 'Food', amount: 65, every: 'week' }).id");
+    await wait(3500);
+    const ncloud = id => cloud(`users/A/planning/${id}`), nlocal = id => g('planning').items[id];
+    check('new budget line uploaded', (ncloud(nid) || {}).amount === 65 && ncloud(nid).term === '2027-winter', ncloud(nid));
+    other.set('users/A/planning/ph1', { term: '2027-winter', type: 'packing', name: 'Pan', order: 1, u: Date.now() + 10 });
+    await wait(1000);
+    check('item from another device arrives', (nlocal('ph1') || {}).name === 'Pan', nlocal('ph1'));
+    g(`pnDelete(['${nid}'], 'Food')`);
+    await wait(3500);
+    check('deleting sends a deletion marker', (ncloud(nid) || {}).deleted === true, ncloud(nid));
+    FS.noPlanning = true;   // the published rules don't know Planning yet
+    const nid2 = g("pnAdd('personal', { name: 'kept here' }).id");
+    local('t1').title = 'sent while planning is refused'; g('saveTasks()');
+    await wait(4000);
+    check('Planning refused: tasks still sync, the item stays here, no error shown',
+      cloud('users/A/tasks/t1').title === 'sent while planning is refused' && !!nlocal(nid2) && !ncloud(nid2) && !/refusal/.test($('syncPanel').textContent), [cloud('users/A/tasks/t1'), $('syncPanel').textContent]);
+    FS.noPlanning = false;
+    await Sync.signOut(); await wait(500);
+    auth.nextUser = { uid: 'A', email: 'a@example.test' }; Sync.signIn();
+    await wait(5000);
+    check('once allowed, the kept item uploads', (ncloud(nid2) || {}).name === 'kept here', ncloud(nid2));
+
     group('D: a listener error');
     failListeners();
     await wait(100);
     check('error shown', /fake listener failure/.test($('syncPanel').textContent), $('syncPanel').textContent);
     await wait(6000);
-    check('re-subscribed after the 5 s backoff', listening('A') === 7, listening('A'));
+    check('re-subscribed after the 5 s backoff', listening('A') === 8, listening('A'));
     other.set('users/A/tasks/t5', task('t5', 'after reconnect', Date.now()));
     await wait(1000);
     check('changes arrive again', !!local('t5'));
@@ -364,7 +389,7 @@
     await wait(100);
     w.dispatchEvent(new w.Event('online'));
     await wait(500);
-    check('"online" re-subscribes without waiting', listening('A') === 7, listening('A'));
+    check('"online" re-subscribes without waiting', listening('A') === 8, listening('A'));
 
     group('I: reading only what changed (high-water mark)');
     const from = Sync._deltaFrom;
@@ -378,7 +403,7 @@
     let st = ds('tasks');
     check('saved per account: mark and the cloud "u" of every task', !!st && st.uid === 'A' && typeof st.mark === 'number' && st.u.t1 > 0 && 't2' in st.u && 't5' in st.u, st);
     check('mark = newest su this device has received', !!st && st.mark === Math.max(...aSu('tasks')), [st && st.mark, Math.max(...aSu('tasks'))]);
-    check('every kind has a mark', ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => ds(k) && typeof ds(k).mark === 'number'));
+    check('every kind has a mark', ['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan', 'planning'].every(k => ds(k) && typeof ds(k).mark === 'number'));
     check('cloud copies carry su, local copies don\'t', typeof cloud('users/A/tasks/t3').su === 'number' && !('su' in local('t3')) && !('su' in local('t1')), [cloud('users/A/tasks/t3'), local('t3')]);
     check('the reconnects in D asked only for changes', FS.listeners.filter(l => l.active && l.col.startsWith('users/A/')).every(l => l.min != null));
 
@@ -399,7 +424,7 @@
     // (">=" reads the doc at the old mark again: at most one extra per collection)
     check('reopening reads only the changed tasks', gotTasks.includes('t1') && gotTasks.includes('t6') && gotTasks.filter(id => !['t1', 't6', 't3'].includes(id)).length <= 1,
       { tasksRead: gotTasks, readsBilledAllKinds: readsI, docsInAccount: docsA });
-    check('every listener asks only for changes', FS.listeners.filter(l => l.active && l.col.startsWith('users/A/')).every(l => l.min != null) && listening('A') === 7);
+    check('every listener asks only for changes', FS.listeners.filter(l => l.active && l.col.startsWith('users/A/')).every(l => l.min != null) && listening('A') === 8);
     check('a task changed meanwhile arrives', local('t1').title === 'changed while closed', local('t1'));
     check('a task added meanwhile arrives', (local('t6') || {}).title === 'added while closed');
     check('the edit made while signed out is uploaded', cloud('users/A/tasks/t3').title === 'offline edit', cloud('users/A/tasks/t3'));

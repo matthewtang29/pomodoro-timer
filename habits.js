@@ -90,6 +90,24 @@ function habitStreak(h) {
   return n;
 }
 
+// ---------------------------------------------------------------- the Journal habit
+// Always first and never stored: it reads the journal. A day with an entry is green and shows its
+// day rating (a tick if it wasn't rated); a day without one stays grey. Clicking opens that entry.
+function journaledOn(k) { const e = journalEntry(k); return !!e && entryHasContent(e); }
+function journalMark(k) {
+  const e = journalEntry(k);
+  return !journaledOn(k) ? '' : isRated(e) ? ratingText(ratingLo(e), ratingHi(e)) : '✓';
+}
+function journalMarkLabel(k) {
+  return !journaledOn(k) ? 'no entry' : isRated(journalEntry(k)) ? `written, rated ${journalMark(k)}` : 'written, not rated';
+}
+function journalStreak() {
+  let k = todayKey(), n = 0;
+  if (!journaledOn(k)) k = shiftKey(k, -1);
+  while (journaledOn(k)) { n++; k = shiftKey(k, -1); }
+  return n;
+}
+
 const CHECK_LABEL = { 1: 'yes', 0: 'no' };
 
 function paintHabitCell(b, h, k, dayNum, dow) {
@@ -113,9 +131,37 @@ function renderHabits() {
   const wrap = $('habitGrid');
   wrap.textContent = '';
   $('habitEmpty').hidden = list.length > 0;
-  if (!list.length) { $('habitSub').textContent = 'Add a habit to start tracking'; return; }
 
   let monthYes = 0, monthPossible = 0;
+  {
+    const card = el('section', 'hb-card box');
+    const head = el('div', 'hb-head');
+    head.append(el('b', 'hb-fixed', 'Journal'));
+    const streak = journalStreak();
+    if (streak >= 2) head.append(el('span', 'hb-streak', `${streak}-day streak`));
+    const stat = el('span', 'hb-stat');
+    head.append(stat);
+    const grid = el('div', 'hb-days');
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', 'Journal');
+    let yes = 0, possible = 0, sum = 0, rated = 0;
+    for (let d = 1; d <= days; d++) {
+      const k = keyOf(d), mark = journalMark(k), e = journalEntry(k);
+      const b = el('button', 'hb-cell hb-j' + (mark ? ' yes' : '') + (k === today ? ' today' : ''));
+      b.type = 'button';
+      b.append(el('span', 'hb-d', String(d)), el('span', 'hb-m', mark || WD[new Date(y, m, d).getDay()].charAt(0)));
+      b.setAttribute('aria-label', `Journal, ${MO[m]} ${d}: ${journalMarkLabel(k)}`);
+      if (k > today) b.disabled = true; else possible++;
+      if (mark) yes++;
+      if (isRated(e)) { rated++; sum += ratingMid(e); }
+      b.addEventListener('click', () => openJournal(k));
+      grid.append(b);
+    }
+    stat.textContent = `${rated ? `avg rating ${(sum / rated).toFixed(1)} · ` : ''}${yes}/${possible} days`;
+    monthYes += yes; monthPossible += possible;
+    card.append(head, grid);
+    wrap.append(card);
+  }
   list.forEach(h => {
     const card = el('section', 'hb-card box');
     const head = el('div', 'hb-head');
@@ -163,8 +209,8 @@ function renderHabits() {
   });
 
   $('habitSub').textContent = monthPossible
-    ? `${list.length} habit${list.length === 1 ? '' : 's'} · ${Math.round(monthYes / monthPossible * 100)}% done this month`
-    : `${list.length} habit${list.length === 1 ? '' : 's'}`;
+    ? `${list.length + 1} habit${list.length ? 's' : ''} · ${Math.round(monthYes / monthPossible * 100)}% done this month`
+    : `${list.length + 1} habit${list.length ? 's' : ''}`;
 }
 
 function shiftHabitMonth(n) {

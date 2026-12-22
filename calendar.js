@@ -1,5 +1,6 @@
 // ================================================================= CALENDAR
-// Three views: Month, Year (twelve small months) and Timeline (goals for the year).
+// Two views: Month and Year (twelve small months). The Timeline (goals for the year) is drawn
+// by the code here too, but lives under Planning (planning.js).
 // Month view: each day shows its day rating and productivity score as plain numbers and
 // the tasks due that day. Every cell is the same size; starred days get a green outline.
 // Clicking a day opens its details (all its tasks) below the grid.
@@ -14,10 +15,9 @@ function tasksDueOn(k) {
   return sortTasks(tasks.items.filter(t => t.due === k));
 }
 
-// Which view the Calendar tab shows: 'month' (the day grid), 'year' (twelve small months)
-// or 'timeline' (goals for the year laid out January to December).
+// Which view the Calendar tab shows: 'month' (the day grid) or 'year' (twelve small months)
 let calView = 'month';
-try { const v = localStorage.getItem('pomodoro-calview'); if (['month', 'year', 'timeline'].includes(v)) calView = v; } catch (e) {}
+try { const v = localStorage.getItem('pomodoro-calview'); if (['month', 'year'].includes(v)) calView = v; } catch (e) {}
 
 function renderCalendar() {
   document.querySelectorAll('[data-calview]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.calview === calView)));
@@ -26,13 +26,10 @@ function renderCalendar() {
   $('calLegends').hidden = !isMonth;
   $('calDay').hidden = !isMonth;
   $('calYear').hidden = calView !== 'year';
-  $('calTimeline').hidden = calView !== 'timeline';
-  $('calView').classList.toggle('tl-wide', calView === 'timeline');   // the timeline uses a maximized window's width
   const unit = isMonth ? 'month' : 'year';
   $('calPrev').setAttribute('aria-label', `Previous ${unit}`);
   $('calNext').setAttribute('aria-label', `Next ${unit}`);
   if (calView === 'year') return renderCalYear();
-  if (calView === 'timeline') return renderTimeline();
   renderCalMonth();
 }
 
@@ -282,10 +279,10 @@ function tlBarItems(g) {
 }
 
 function renderTimeline() {
-  const y = calMonth.getFullYear();
+  const y = pnYear;   // the year picked on the Planning page
+  const term = PN_TERMS.find(t => t.id === pnSeason);
   const now = new Date();
   const curM = y === now.getFullYear() ? now.getMonth() : -1;
-  $('calTitle').textContent = String(y);
   const box = $('calTimeline');
   box.textContent = '';
   const inYear = goals.filter(g => g.year === y);
@@ -296,7 +293,7 @@ function renderTimeline() {
   const board = el('div', 'tl-board');
   // month headers, plus a faint column behind the bars
   for (let m = 0; m < 12; m++) {
-    const col = el('div', 'tl-col' + (m === curM ? ' cur' : ''));
+    const col = el('div', 'tl-col' + (m === curM ? ' cur' : '') + (m >= term.from && m <= term.to ? ' term' : ''));
     col.style.gridColumn = String(m + 1);
     board.append(col);
     const h = el('button', 'tl-month' + (m === curM ? ' cur' : ''));
@@ -656,7 +653,7 @@ function tlAddForm(n, kidsKey, areaLabel, editId) {
   ad.type = 'date';
   ad.title = 'Date (optional): dated steps go on the timeline';
   ad.setAttribute('aria-label', `Date for the new step in ${n.title} (optional)`);
-  const yr = n.year || calMonth.getFullYear();
+  const yr = n.year || pnYear;
   ad.min = `${yr}-01-01`; ad.max = `${yr}-12-31`;
   add.append(ai, ad, ab, as);
   if (editId && tlItemEdit !== editId) add.append(tlEditBtn('Edit', editId));
@@ -758,10 +755,10 @@ function goalBackup() {
     });
     saveGoals();
     ta.value = '';
-    calMonth = new Date(ok[0].year, calMonth.getMonth(), 1);
+    pnYear = ok[0].year;
     if (TL_SECTIONS.some(x => x.id === ok[0].section)) tlSection = ok[0].section;
     goalOpen = ok[0].id;
-    renderTimeline();
+    renderPlanning();
     toast(`Imported ${ok.length} goal${ok.length > 1 ? 's' : ''}`, 'Undo', () => { goals = before; saveGoals(); renderTimeline(); });
   });
   acts.append(im, cp);
@@ -1068,12 +1065,10 @@ function renderCalDay() {
   }
 }
 
-// month view steps a month; year and timeline step a year
+// month view steps a month; year steps a year
 function calStep(dir) {
   const n = calView === 'month' ? 1 : 12;
   calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + dir * n, 1);
-  goalEditing = null;
-  goalDraft = null;
   renderCalendar();
 }
 $('calPrev').addEventListener('click', () => calStep(-1));

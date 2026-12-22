@@ -258,7 +258,8 @@ $('backupBtn').addEventListener('click', () => {
     journal: typeof journal !== 'undefined' ? journal : null,
     habits: typeof habits !== 'undefined' ? habits : null,
     sleep: typeof sleepLog !== 'undefined' ? sleepLog : null,
-    plan: typeof dayPlan !== 'undefined' ? dayPlan : null, goal: focusGoalMin };
+    plan: typeof dayPlan !== 'undefined' ? dayPlan : null,
+    planning: typeof planning !== 'undefined' ? planning : null, goal: focusGoalMin };
   download(`pomodoro-backup-${dayKey(Date.now())}.json`, JSON.stringify(data), 'application/json');
 });
 $('restoreBtn').addEventListener('click', () => $('restoreFile').click());
@@ -278,6 +279,7 @@ $('restoreFile').addEventListener('change', async () => {
     if (isPlainObj(data.plan) && isPlainObj(data.plan.blocks) && typeof planBlockOk === 'function') {
       data.plan.blocks = Object.fromEntries(Object.entries(data.plan.blocks).filter(([id, b]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && planBlockOk(b)));
     } else data.plan = null;
+    data.planning = isPlainObj(data.planning) && isPlainObj(data.planning.items) ? cleanPlanning(data.planning) : null;
     if (isPlainObj(data.journal) && isPlainObj(data.journal.entries)) data.journal.entries = cleanEntries(data.journal.entries); else data.journal = null;
   } catch (e) {
     toast("That file isn't a Pomegranate backup");
@@ -299,6 +301,7 @@ $('restoreFile').addEventListener('change', async () => {
     if (data.habits && data.habits.items && typeof restoreHabits === 'function') restoreHabits(data.habits);
     if (data.sleep && data.sleep.entries && typeof restoreSleep === 'function') restoreSleep(data.sleep);
     if (data.plan && data.plan.blocks && typeof restorePlan === 'function') restorePlan(data.plan);
+    if (data.planning) restorePlanning(data.planning);
     if (data.goal) { setFocusGoal(Number(data.goal)); $('goalSelect').value = String(data.goal); }
   };
   try {

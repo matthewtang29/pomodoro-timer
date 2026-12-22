@@ -1,0 +1,557 @@
+// ================================================================= PLANNING
+// Plans one Waterloo term at a time (Winter Jan-Apr, Spring May-Aug, Fall Sep-Dec): a budget,
+// a packing list, recipes, projects and a personal list, plus the year's Timeline (calendar.js).
+// Everything is edited in place: type in a box and it saves by itself.
+//
+// Stored as { items: { id: item } }, one flat list so each thing syncs as its own cloud document
+// (users/{uid}/planning/{id}, see sync.js) and two devices can edit different lines at once.
+// Every item has { id, term: '2027-winter', type, name, order }, and by type:
+//   term      total, start, end        the term's budget and dates (id 'term-2027-winter')
+//   budget    amount, every            every: 'once' | 'week' | 'month'
+//   packgroup                          a packing category
+//   packing   group, done              group: id of its packgroup
+//   recipe    link, ingredients, steps
+//   project   goal, due, done, steps   steps: [{ id, text, when: 'YYYY-MM-DD' | '', done }]
+//   personal  done
+
+const PLANNING_KEY = 'pomodoro-planning-v1';
+const PLANNING_UI_KEY = 'pomodoro-planning-ui';   // the term and section last open, on this device
+const PN_TERMS = [
+  { id: 'winter', name: 'Winter', from: 0, to: 3 },
+  { id: 'spring', name: 'Spring', from: 4, to: 7 },
+  { id: 'fall', name: 'Fall', from: 8, to: 11 },
+];
+const PN_TABS = [
+  { id: 'budget', name: 'Budget' },
+  { id: 'packing', name: 'Packing list' },
+  { id: 'recipes', name: 'Recipes' },
+  { id: 'projects', name: 'Projects' },
+  { id: 'personal', name: 'Personal' },
+  { id: 'timeline', name: 'Timeline' },
+];
+const PN_TYPES = ['term', 'budget', 'packgroup', 'packing', 'recipe', 'project', 'personal'];
+const PN_EVERY = { once: 'one time', week: 'per week', month: 'per month' };
+// the starter lines a new term can begin with
+const PN_BUDGET_START = [['Housing', 'once'], ['Food', 'week'], ['Gym membership', 'month'], ['Gas', 'week']];
+const PN_PACK_START = ['Cooking', 'Decorations', 'Productivity', 'Hygiene', 'Clothes'];
+
+const pnItemOk = (id, it) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && isPlainObj(it) && PN_TYPES.includes(it.type) &&
+  /^\d{4}-(winter|spring|fall)$/.test(it.term) && typeof it.name === 'string';
+function cleanPlanning(d) {
+  const out = {};
+  for (const [id, it] of Object.entries(d.items)) {
+    if (!pnItemOk(id, it)) continue;
+    it.id = id;
+    if (it.type === 'project') it.steps = Array.isArray(it.steps) ? it.steps.filter(s => isPlainObj(s) && s.id && typeof s.text === 'string') : [];
+    if (it.type === 'budget') { it.amount = Number.isFinite(it.amount) ? it.amount : 0; if (!PN_EVERY[it.every]) it.every = 'once'; }
+    out[id] = it;
+  }
+  return { items: out };
+}
+function loadPlanning() {
+  try {
+    const d = JSON.parse(localStorage.getItem(PLANNING_KEY));
+    if (isPlainObj(d) && isPlainObj(d.items)) return cleanPlanning(d);
+  } catch (e) {}
+  return { items: {} };
+}
+let planning = loadPlanning();
+
+let pnSaveTimer = null;
+function savePlanning() {
+  clearTimeout(pnSaveTimer); pnSaveTimer = null;
+  if (typeof Sync !== 'undefined') Sync.stamp('planning');
+  safeSetItem(PLANNING_KEY, JSON.stringify(planning));
+}
+// while typing: save shortly after the last key
+function pnSaveSoon() { clearTimeout(pnSaveTimer); pnSaveTimer = setTimeout(savePlanning, 500); }
+function pnFlush() { if (pnSaveTimer) savePlanning(); }
+window.addEventListener('pagehide', pnFlush);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pnFlush(); });
+
+function restorePlanning(data) {
+  planning = { items: { ...data.items } };
+  savePlanning();
+  if (!$('planningView').hidden) renderPlanning();
+}
+
+// ---------------------------------------------------------------- which term
+// Opens on the term you last looked at; the first time, on the one a month from now
+// (so late December already shows Winter).
+let pnYear, pnSeason, pnTab = 'budget';
+(() => {
+  const d = new Date(); d.setDate(d.getDate() + 30);
+  pnYear = d.getFullYear();
+  pnSeason = PN_TERMS.find(t => d.getMonth() <= t.to).id;
+  try {
+    const s = JSON.parse(localStorage.getItem(PLANNING_UI_KEY));
+    if (isPlainObj(s)) {
+      if (Number.isInteger(s.year)) pnYear = s.year;
+      if (PN_TERMS.some(t => t.id === s.season)) pnSeason = s.season;
+      if (PN_TABS.some(t => t.id === s.tab)) pnTab = s.tab;
+    }
+  } catch (e) {}
+})();
+const pnTermKey = () => `${pnYear}-${pnSeason}`;
+const pnTermName = key => { const [y, s] = key.split('-'); return `${PN_TERMS.find(t => t.id === s).name} ${y}`; };
+function pnGo(change) {
+  pnFlush();
+  if ('year' in change) pnYear = change.year;
+  if ('season' in change) pnSeason = change.season;
+  if ('tab' in change) pnTab = change.tab;
+  safeSetItem(PLANNING_UI_KEY, JSON.stringify({ year: pnYear, season: pnSeason, tab: pnTab }));
+  renderPlanning();
+}
+
+// ---------------------------------------------------------------- the items
+const pnList = (type, term = pnTermKey()) => Object.values(planning.items)
+  .filter(i => i.type === type && i.term === term).sort((a, b) => (a.order || 0) - (b.order || 0));
+function pnAdd(type, fields) {
+  const id = newId();
+  const order = Math.max(0, ...pnList(type).map(i => i.order || 0)) + 1;
+  planning.items[id] = { id, term: pnTermKey(), type, name: '', order, ...fields };
+  savePlanning();
+  return planning.items[id];
+}
+// Changes go through the id, not the object: a sync can swap the object while a box is open
+function pnSet(id, key, value) {
+  const it = planning.items[id];
+  if (!it) return;
+  it[key] = value;
+  pnSaveSoon();
+}
+function pnDelete(ids, what) {
+  const gone = ids.map(id => planning.items[id]).filter(Boolean);
+  gone.forEach(i => { delete planning.items[i.id]; });
+  savePlanning();
+  renderPlanning();
+  toast(`Deleted ${what}`, 'Undo', () => {
+    gone.forEach(i => { planning.items[i.id] = i; });
+    savePlanning();
+    renderPlanning();
+  });
+}
+
+const pnTermId = () => `term-${pnTermKey()}`;
+// the term's budget total and dates (defaults until something is changed)
+function pnTermInfo() {
+  const t = PN_TERMS.find(x => x.id === pnSeason);
+  const saved = planning.items[pnTermId()] || {};
+  const start = saved.start || `${pnYear}-${pad2(t.from + 1)}-01`;
+  const end = saved.end || `${pnYear}-${pad2(t.to + 1)}-${pad2(new Date(pnYear, t.to + 1, 0).getDate())}`;
+  const days = Math.max(1, Math.round((keyToDate(end) - keyToDate(start)) / 864e5) + 1);
+  return { total: saved.total || 0, start, end, weeks: Math.max(1, Math.round(days / 7)), months: Math.max(1, Math.round(days / 30.44)) };
+}
+function pnSetTerm(key, value) {
+  const id = pnTermId();
+  if (!planning.items[id]) planning.items[id] = { id, term: pnTermKey(), type: 'term', name: '', order: 0 };
+  pnSet(id, key, value);
+}
+
+// the newest other term that has items of these types, to copy from
+function pnOtherTerm(type) {
+  const terms = [...new Set(Object.values(planning.items).filter(i => i.type === type && i.term !== pnTermKey()).map(i => i.term))];
+  const rank = k => { const [y, s] = k.split('-'); return y * 10 + PN_TERMS.findIndex(t => t.id === s); };
+  return terms.sort((a, b) => rank(b) - rank(a))[0] || null;
+}
+
+// ---------------------------------------------------------------- small building blocks
+const pnMoney = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-CA', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const pnNumber = s => { const n = parseFloat(String(s).replace(/[^0-9.]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+
+function pnGrow(t) { t.style.height = 'auto'; if (t.scrollHeight) t.style.height = t.scrollHeight + t.offsetHeight - t.clientHeight + 'px'; }
+window.addEventListener('resize', () => { if (!$('planningView').hidden) $('pnBody').querySelectorAll('textarea').forEach(pnGrow); });
+// Text you edit in place. It grows instead of cutting long text off; one-line boxes finish on Enter.
+function pnText(value, label, onInput, opts = {}) {
+  const t = el('textarea', 'pn-text' + (opts.cls ? ' ' + opts.cls : ''));
+  t.rows = opts.rows || 1;
+  t.value = value || '';
+  t.placeholder = opts.placeholder || '';
+  t.setAttribute('aria-label', label);
+  t.addEventListener('input', () => {
+    if (!opts.multi && /\n/.test(t.value)) t.value = t.value.replace(/\s*\n\s*/g, ' ');
+    pnGrow(t);
+    if (opts.required && !t.value.trim()) return;   // a name can't be blank: the last one is kept
+    onInput(opts.multi ? t.value : t.value.trim());
+  });
+  if (opts.required) t.addEventListener('blur', () => { if (!t.value.trim()) renderPlanning(); });
+  if (!opts.multi) t.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); t.blur(); } });
+  return t;
+}
+function pnMoneyBox(value, label, onChange) {
+  const w = el('label', 'pn-money');
+  const i = el('input');
+  i.type = 'text'; i.inputMode = 'decimal';
+  i.value = value ? value.toLocaleString('en-CA') : '';
+  i.placeholder = '0';
+  i.setAttribute('aria-label', label);
+  i.addEventListener('focus', () => i.select());
+  i.addEventListener('input', () => onChange(pnNumber(i.value)));
+  i.addEventListener('blur', () => { const n = pnNumber(i.value); i.value = n ? n.toLocaleString('en-CA') : ''; });
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } });
+  w.append(el('span', null, '$'), i);
+  return w;
+}
+function pnEverySelect(value, label) {
+  const s = el('select', 'pn-every');
+  Object.entries(PN_EVERY).forEach(([v, l]) => s.append(new Option(l, v)));
+  s.value = value;
+  s.setAttribute('aria-label', label);
+  return s;
+}
+function pnCheck(done, label, onToggle) {
+  const b = el('button', 'check lo' + (done ? ' on' : ''));
+  b.type = 'button';
+  b.innerHTML = CHECK_SVG;
+  b.setAttribute('aria-pressed', String(!!done));
+  b.setAttribute('aria-label', `${done ? 'Not done' : 'Done'}: ${label}`);
+  b.addEventListener('click', onToggle);
+  return b;
+}
+function pnDel(label, fn) {
+  const b = el('button', 'pn-del', '×');
+  b.type = 'button';
+  b.title = 'Delete';
+  b.setAttribute('aria-label', `Delete ${label}`);
+  b.addEventListener('click', fn);
+  return b;
+}
+function pnBtn(text, fn, cls) {
+  const b = el('button', cls || 'small', text);
+  b.type = 'button';
+  b.addEventListener('click', fn);
+  return b;
+}
+// "+ Add ..." row: type, press Enter, keep typing the next one
+function pnAddRow(key, placeholder, onAdd, extra = []) {
+  const f = el('form', 'pn-add');
+  f.autocomplete = 'off';
+  const i = el('input', 'pn-addin');
+  i.type = 'text';
+  i.placeholder = placeholder;
+  i.maxLength = 200;
+  i.dataset.pnAdd = key;
+  i.setAttribute('aria-label', placeholder);
+  const b = el('button', 'small primary', 'Add');
+  b.type = 'submit';
+  f.append(el('span', 'qa-plus', '+'), i, ...extra, b);
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = i.value.trim();
+    if (!v) { i.focus(); return; }
+    onAdd(v);
+    renderPlanning();
+    const again = $('pnBody').querySelector(`[data-pn-add="${CSS.escape(key)}"]`);
+    if (again) again.focus();
+  });
+  return f;
+}
+function pnEmpty(text, buttons = []) {
+  const d = el('div', 'pn-empty');
+  d.append(el('p', null, text));
+  if (buttons.length) { const r = el('div', 'pn-empty-btns'); r.append(...buttons); d.append(r); }
+  return d;
+}
+
+// ---------------------------------------------------------------- page
+function renderPlanning() {
+  const term = PN_TERMS.find(t => t.id === pnSeason);
+  const info = pnTermInfo();
+  $('pnTitle').textContent = pnTab === 'timeline' ? String(pnYear) : `${term.name} ${pnYear}`;
+  const short = k => { const d = keyToDate(k); return `${MO[d.getMonth()]} ${d.getDate()}`; };
+  $('pnSub').textContent = pnTab === 'timeline' ? `Goals for the year · ${term.name} is shaded` : `${short(info.start)} – ${short(info.end)} · ${info.weeks} weeks`;
+  $('pnYear').textContent = String(pnYear);
+  document.querySelectorAll('[data-pnterm]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pnterm === pnSeason)));
+  document.querySelectorAll('[data-pntab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pntab === pnTab)));
+  const on = document.querySelector('[data-pntab][aria-pressed="true"]');   // on a phone the row of sections scrolls: keep the open one in view
+  if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
+  const isTl = pnTab === 'timeline';
+  $('planningView').classList.toggle('tl-wide', isTl);
+  $('calTimeline').hidden = !isTl;
+  $('pnBody').hidden = $('pnMore').hidden = isTl;
+  if (isTl) { renderTimeline(); return; }
+  const body = $('pnBody');
+  body.textContent = '';
+  ({ budget: pnBudget, packing: pnPacking, recipes: pnRecipes, projects: pnProjects, personal: pnPersonal })[pnTab](body);
+  body.querySelectorAll('textarea').forEach(pnGrow);
+}
+// after a sync: redraw, but not under someone's fingers
+function refreshPlanning() {
+  if ($('planningView').hidden || $('planningView').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  renderPlanning();
+}
+
+// ---------------------------------------------------------------- budget
+function pnLineTotal(it, info) { return it.amount * (it.every === 'week' ? info.weeks : it.every === 'month' ? info.months : 1); }
+
+function pnBudget(body) {
+  const info = pnTermInfo();
+  const lines = pnList('budget');
+
+  const sum = el('div', 'pn-sum');
+  const stat = (label, node) => { const d = el('div', 'pn-stat'); d.append(el('span', null, label), node); sum.append(d); return node; };
+  stat('Total budget', pnMoneyBox(info.total, 'Total budget', n => { pnSetTerm('total', n); paint(); }));
+  const planned = stat('Planned', el('b'));
+  const left = stat('Left over', el('b'));
+  const meter = el('div', 'pn-meter'); const fill = el('i'); meter.append(fill);
+  const note = el('p', 'pn-note');
+
+  const table = el('div', 'pn-budget');
+  const totals = new Map();
+  lines.forEach(it => {
+    const row = el('div', 'pn-line');
+    const every = pnEverySelect(it.every, `How often: ${it.name}`);
+    every.addEventListener('change', () => { pnSet(it.id, 'every', every.value); paint(); });
+    const tot = el('span', 'pn-ltotal');
+    totals.set(it.id, tot);
+    row.append(
+      pnText(it.name, 'Category', v => pnSet(it.id, 'name', v), { required: true, cls: 'pn-name' }),
+      pnMoneyBox(it.amount, `Amount: ${it.name}`, n => { pnSet(it.id, 'amount', n); paint(); }),
+      every, tot,
+      pnDel(it.name, () => pnDelete([it.id], `“${it.name}”`)));
+    table.append(row);
+  });
+
+  // the sums update as you type, without redrawing the boxes
+  function paint() {
+    const now = pnTermInfo();
+    let p = 0;
+    pnList('budget').forEach(it => {
+      const t = pnLineTotal(it, now);
+      p += t;
+      const cell = totals.get(it.id);
+      if (cell) cell.textContent = pnMoney(t);
+    });
+    const rest = now.total - p;
+    planned.textContent = pnMoney(p);
+    left.textContent = pnMoney(rest);
+    left.classList.toggle('over', rest < 0);
+    fill.style.width = (now.total ? Math.min(100, p / now.total * 100) : 0) + '%';
+    fill.classList.toggle('over', rest < 0);
+    note.textContent = !now.total ? 'Type your total budget for the term above.'
+      : rest < 0 ? `This plan is ${pnMoney(-rest)} over your budget.`
+      : `That leaves about ${pnMoney(Math.floor(rest / now.weeks))} a week for anything not listed.`;
+  }
+
+  body.append(sum, meter, note);
+  if (lines.length) body.append(table);
+  else {
+    const btns = [pnBtn('Start with the usual categories', () => {
+      PN_BUDGET_START.forEach(([name, every]) => pnAdd('budget', { name, every, amount: 0 }));
+      renderPlanning();
+    }, 'small primary')];
+    const from = pnOtherTerm('budget');
+    if (from) btns.push(pnBtn(`Copy from ${pnTermName(from)}`, () => {
+      pnList('budget', from).forEach(({ name, every, amount }) => pnAdd('budget', { name, every, amount }));
+      renderPlanning();
+    }));
+    body.append(pnEmpty('No budget lines yet. Add your own below, or start with housing, food, gym and gas.', btns));
+  }
+
+  const every = pnEverySelect('once', 'How often');
+  let amount = 0;
+  body.append(pnAddRow('budget', 'Add a category', name => pnAdd('budget', { name, every: every.value, amount }),
+    [pnMoneyBox(0, 'Amount', n => { amount = n; }), every]));
+
+  const dates = el('div', 'pn-dates');
+  const date = (label, key) => {
+    const l = el('label', null, label + ' ');
+    const i = el('input'); i.type = 'date'; i.value = info[key];
+    i.addEventListener('change', () => {
+      const other = key === 'start' ? info.end : info.start;
+      if (!i.value || (key === 'start' ? i.value >= other : i.value <= other)) { i.value = info[key]; toast('The term has to end after it starts'); return; }
+      pnSetTerm(key, i.value);
+      renderPlanning();
+    });
+    l.append(i);
+    return l;
+  };
+  dates.append(date('Term starts', 'start'), date('Ends', 'end'),
+    el('span', null, `Weekly costs count ${info.weeks} times, monthly costs ${info.months} times.`));
+  body.append(dates);
+  paint();
+}
+
+// ---------------------------------------------------------------- checklists (packing, personal)
+function pnCheckRow(it) {
+  const row = el('div', 'pn-item' + (it.done ? ' done' : ''));
+  row.append(
+    pnCheck(it.done, it.name, () => { pnSet(it.id, 'done', !planning.items[it.id].done); savePlanning(); renderPlanning(); }),
+    pnText(it.name, 'Item', v => pnSet(it.id, 'name', v), { required: true }),
+    pnDel(it.name, () => pnDelete([it.id], `“${it.name}”`)));
+  return row;
+}
+
+function pnPacking(body) {
+  const groups = pnList('packgroup');
+  const items = pnList('packing');
+  if (!groups.length) {
+    const start = pnBtn('Add the starter categories', () => { PN_PACK_START.forEach(name => pnAdd('packgroup', { name })); renderPlanning(); }, 'small primary');
+    const btns = [start];
+    const from = pnOtherTerm('packgroup');
+    if (from) btns.push(pnBtn(`Copy from ${pnTermName(from)}`, () => {
+      const old = pnList('packing', from);
+      pnList('packgroup', from).forEach(g => {
+        const n = pnAdd('packgroup', { name: g.name });
+        old.filter(i => i.group === g.id).forEach(i => pnAdd('packing', { name: i.name, group: n.id, done: false }));
+      });
+      renderPlanning();
+    }));
+    body.append(pnEmpty('Nothing to pack yet. Start with cooking, decorations, productivity, hygiene and clothes, or make your own categories.', btns));
+  } else {
+    const done = items.filter(i => i.done).length;
+    const p = el('p', 'pn-note', items.length ? `${done} of ${items.length} packed` : 'Add things under each category, then check them off as you pack.');
+    body.append(p);
+  }
+  const wrap = el('div', 'pn-groups');
+  groups.forEach(g => {
+    const mine = items.filter(i => i.group === g.id);
+    const card = el('section', 'pn-card');
+    const head = el('div', 'pn-ghead');
+    head.append(pnText(g.name, 'Category name', v => pnSet(g.id, 'name', v), { required: true, cls: 'pn-gname' }),
+      el('span', 'pn-count', mine.length ? `${mine.filter(i => i.done).length}/${mine.length}` : ''),
+      pnDel(g.name, () => pnDelete([g.id, ...mine.map(i => i.id)], `“${g.name}”`)));
+    card.append(head);
+    mine.forEach(i => card.append(pnCheckRow(i)));
+    card.append(pnAddRow('pack-' + g.id, 'Add an item', name => pnAdd('packing', { name, group: g.id, done: false })));
+    wrap.append(card);
+  });
+  if (groups.length) body.append(wrap);
+  body.append(pnAddRow('packgroup', 'Add a category', name => pnAdd('packgroup', { name })));
+}
+
+function pnPersonal(body) {
+  const items = pnList('personal');
+  if (!items.length) body.append(pnEmpty('Anything for yourself this term: things to try, places to go, people to see.'));
+  const box = el('div', 'pn-list');
+  items.forEach(i => box.append(pnCheckRow(i)));
+  body.append(box, pnAddRow('personal', 'Add to your list', name => pnAdd('personal', { name, done: false })));
+}
+
+// ---------------------------------------------------------------- recipes and projects
+const pnOpen = new Set();   // cards opened, kept while the page redraws
+function pnFold(it, sub, count) {
+  const d = el('details', 'pn-fold');
+  d.open = pnOpen.has(it.id);
+  d.addEventListener('toggle', () => {
+    if (d.open) pnOpen.add(it.id); else pnOpen.delete(it.id);
+    if (d.open) d.querySelectorAll('textarea').forEach(pnGrow);   // no height while folded
+  });
+  const s = el('summary');
+  const t = el('div', 'pn-ftext');
+  t.append(el('b', null, it.name));
+  if (sub) t.append(el('span', null, sub));
+  s.append(t);
+  if (count) s.append(el('span', 'pn-count', count));
+  d.append(s);
+  return d;
+}
+function pnField(label, node) { const l = el('label', 'pn-field'); l.append(el('span', null, label), node); return l; }
+
+function pnRecipes(body) {
+  const list = pnList('recipe');
+  if (!list.length) body.append(pnEmpty('No recipes yet. Add a name, then open it to fill in the ingredients and steps.'));
+  const box = el('div', 'pn-list');
+  list.forEach(it => {
+    const n = (it.ingredients || '').split('\n').filter(x => x.trim()).length;
+    const d = pnFold(it, n ? `${n} ingredient${n === 1 ? '' : 's'}` : '');
+    const b = el('div', 'pn-fbody');
+    const linkRow = el('div', 'pn-linkrow');
+    linkRow.append(pnText(it.link, 'Link', v => pnSet(it.id, 'link', v), { placeholder: 'https://…', cls: 'boxed' }));
+    if (/^https?:\/\/\S+$/i.test(it.link || '')) {   // web links only
+      const a = el('a', 'pn-open', 'Open'); a.href = it.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      linkRow.append(a);
+    }
+    b.append(
+      pnField('Name', pnText(it.name, 'Recipe name', v => { pnSet(it.id, 'name', v); d.querySelector('summary b').textContent = v; }, { required: true, cls: 'boxed' })),
+      pnField('Ingredients, one per line', pnText(it.ingredients, 'Ingredients', v => pnSet(it.id, 'ingredients', v), { multi: true, rows: 4, cls: 'boxed' })),
+      pnField('Steps', pnText(it.steps, 'Steps', v => pnSet(it.id, 'steps', v), { multi: true, rows: 4, cls: 'boxed' })),
+      pnField('Link', linkRow),
+      pnBtn('Delete recipe', () => pnDelete([it.id], `“${it.name}”`), 'small danger pn-fdel'));
+    d.append(b);
+    box.append(d);
+  });
+  body.append(box, pnAddRow('recipe', 'Add a recipe', name => { pnOpen.add(pnAdd('recipe', { name, ingredients: '', steps: '', link: '' }).id); }));
+}
+
+function pnProjects(body) {
+  const list = pnList('project');
+  if (!list.length) body.append(pnEmpty('No projects yet. Add one, then open it to give it a goal, a finish date and steps.'));
+  const box = el('div', 'pn-list');
+  list.forEach(it => {
+    const done = it.steps.filter(s => s.done).length;
+    const sub = [it.goal, it.due ? `Finish by ${fmtDue(it.due)}` : ''].filter(Boolean).join(' · ');
+    const d = pnFold(it, sub, it.steps.length ? `${done}/${it.steps.length}` : '');
+    if (it.steps.length && done === it.steps.length) d.classList.add('done');
+    const b = el('div', 'pn-fbody');
+    const due = el('input'); due.type = 'date'; due.value = it.due || '';
+    due.addEventListener('change', () => { pnSet(it.id, 'due', due.value); renderPlanning(); });
+    const top = el('div', 'pn-two');
+    top.append(
+      pnField('Name', pnText(it.name, 'Project name', v => { pnSet(it.id, 'name', v); d.querySelector('summary b').textContent = v; }, { required: true, cls: 'boxed' })),
+      pnField('Finish by', due));
+    b.append(top, pnField('Goal', pnText(it.goal, 'Goal', v => pnSet(it.id, 'goal', v), { placeholder: 'What does finished look like?', cls: 'boxed' })));
+
+    // dated steps in date order, then the undated ones
+    const setSteps = fn => { const p = planning.items[it.id]; if (!p) return; p.steps = fn(p.steps); savePlanning(); };
+    const setStep = (sid, key, v) => { const s = planning.items[it.id] && planning.items[it.id].steps.find(x => x.id === sid); if (s) { s[key] = v; pnSaveSoon(); } };
+    const steps = el('div', 'pn-steps');
+    it.steps.slice().sort((x, y) => (x.when || '9999').localeCompare(y.when || '9999')).forEach(s => {
+      const row = el('div', 'pn-item' + (s.done ? ' done' : ''));
+      const when = el('input', 'pn-when' + (s.when ? '' : ' none')); when.type = 'date'; when.value = s.when || '';
+      when.setAttribute('aria-label', `Date: ${s.text}`);
+      when.addEventListener('change', () => { setStep(s.id, 'when', when.value); renderPlanning(); });
+      row.append(
+        pnCheck(s.done, s.text, () => { setStep(s.id, 'done', !s.done); savePlanning(); renderPlanning(); }),
+        pnText(s.text, 'Step', v => setStep(s.id, 'text', v), { required: true }),
+        when,
+        pnDel(s.text, () => {
+          const before = planning.items[it.id].steps;
+          setSteps(l => l.filter(x => x.id !== s.id));
+          renderPlanning();
+          toast(`Deleted “${s.text}”`, 'Undo', () => { setSteps(() => before); renderPlanning(); });
+        }));
+      steps.append(row);
+    });
+    const when = el('input', 'pn-when'); when.type = 'date'; when.setAttribute('aria-label', 'Date for the new step (optional)');
+    steps.append(pnAddRow('step-' + it.id, 'Add a step', text => setSteps(l => [...l, { id: newId(), text, when: when.value, done: false }]), [when]));
+    b.append(steps, pnBtn('Delete project', () => pnDelete([it.id], `“${it.name}”`), 'small danger pn-fdel'));
+    d.append(b);
+    box.append(d);
+  });
+  body.append(box, pnAddRow('project', 'Add a project', name => { pnOpen.add(pnAdd('project', { name, goal: '', due: '', steps: [] }).id); }));
+}
+
+// ---------------------------------------------------------------- save to / load from a file
+$('pnExport').addEventListener('click', () => {
+  pnFlush();
+  const items = Object.fromEntries(Object.entries(planning.items).filter(([, i]) => i.term === pnTermKey()));
+  if (!Object.keys(items).length) { toast('This term is empty'); return; }
+  download(`pomegranate-${pnTermKey()}.json`, JSON.stringify({ app: 'pomegranate-planning', items }, null, 1), 'application/json');
+});
+$('pnImport').addEventListener('click', () => $('pnFile').click());
+$('pnFile').addEventListener('change', async () => {
+  const file = $('pnFile').files[0];
+  $('pnFile').value = '';
+  if (!file) return;
+  let items;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!isPlainObj(d) || d.app !== 'pomegranate-planning' || !isPlainObj(d.items)) throw new Error('not a plan');
+    items = cleanPlanning(d).items;
+  } catch (e) { toast("That file isn't a Pomegranate plan"); return; }
+  const list = Object.values(items);
+  if (!list.length) { toast('That plan is empty'); return; }
+  pnFlush();
+  const before = { ...planning.items };
+  list.forEach(i => { delete i.u; planning.items[i.id] = i; });
+  savePlanning();
+  const [y, s] = list[0].term.split('-');
+  pnGo({ year: Number(y), season: s, tab: pnTab === 'timeline' ? 'budget' : pnTab });
+  toast(`Loaded the ${pnTermName(list[0].term)} plan`, 'Undo', () => { planning.items = before; savePlanning(); renderPlanning(); });
+});
+
+document.querySelectorAll('[data-pnterm]').forEach(b => b.addEventListener('click', () => pnGo({ season: b.dataset.pnterm })));
+document.querySelectorAll('[data-pntab]').forEach(b => b.addEventListener('click', () => pnGo({ tab: b.dataset.pntab })));
+$('pnPrev').addEventListener('click', () => pnGo({ year: pnYear - 1 }));
+$('pnNext').addEventListener('click', () => pnGo({ year: pnYear + 1 }));

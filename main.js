@@ -6,10 +6,11 @@ document.addEventListener('contextmenu', e => {
   if (!e.target.closest('input, textarea, [contenteditable="true"]')) e.preventDefault();
 });
 
-const VIEWS = { today: 'todayView', timer: 'timerView', tasks: 'tasksView', calendar: 'calView', journal: 'journalView', habits: 'habitsView', sleep: 'sleepView' };
+const VIEWS = { today: 'todayView', timer: 'timerView', tasks: 'tasksView', calendar: 'calView', planning: 'planningView', journal: 'journalView', habits: 'habitsView', sleep: 'sleepView', browse: 'browseView' };
 
 function showTab(name) {
   if (!VIEWS[name]) name = 'timer';
+  const moved = $(VIEWS[name]).hidden;
   for (const [key, id] of Object.entries(VIEWS)) $(id).hidden = key !== name;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   editingId = null;
@@ -18,10 +19,14 @@ function showTab(name) {
   if (name === 'today') renderDashboard();   // dashboard.js
   if (name === 'tasks') { renderProjectLists(); renderTasks(); }
   if (name === 'calendar') renderCalendar();
+  if (name === 'planning') renderPlanning();   // planning.js
+  if (name === 'browse') renderSideNav();
   if (name === 'journal') renderJournal();
   if (name === 'habits') renderHabits();
   if (name === 'sleep') renderSleep();
   if (name === 'timer') renderTimerTask();
+  paintPhoneNav(name);   // mobile.js
+  if (moved) window.scrollTo(0, 0);
   history.replaceState(null, '', name === 'timer' ? location.pathname + location.search : '#' + name);
 }
 // Redraw whatever page is open (after a restore, a goal change, or clearing history)
@@ -39,7 +44,7 @@ document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click',
 $('tabTimer').parentElement.addEventListener('keydown', e => {
   const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
   if (!fwd && e.key !== 'ArrowLeft' && e.key !== 'ArrowUp') return;
-  const tabs = [...document.querySelectorAll('[data-tab]')];
+  const tabs = [...document.querySelectorAll('.side-tabs [data-tab]')];
   const i = tabs.indexOf(document.activeElement);
   if (i < 0) return;
   e.preventDefault();
@@ -243,10 +248,8 @@ if (IS_POPUP) {
   // the Ctrl+0 window: shows the app window's timer and sends it button presses
   MiniTimer.init();
 } else {
-  if (!('serial' in navigator)) {
-    $('unsupported').hidden = false;
-    $('connectBtn').disabled = true;
-  }
+  // no board link in this browser (every phone): leave the board out instead of saying so
+  if (!('serial' in navigator)) document.querySelector('.device').hidden = true;
   loadSettings();
   updateTotalHint();
   qaDefaults();
