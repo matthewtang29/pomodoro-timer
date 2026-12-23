@@ -3,8 +3,8 @@
 // page that holds everything else (style.css shows them at 720px and under).
 // Also the task sheet: tapping a task opens it in a card from the bottom (a dialog on a computer).
 
-const BAR_TABS = ['today', 'tasks', 'timer', 'calendar'];
-const BROWSE_TABS = ['planning', 'journal', 'habits', 'sleep'];
+const BAR_TABS = ['today', 'tasks', 'habits', 'sleep'];
+const BROWSE_TABS = ['timer', 'calendar', 'planning', 'journal'];
 
 (() => {
   const icon = name => document.querySelector(`.side-tabs [data-tab="${name}"] svg`).cloneNode(true);
