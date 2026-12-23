@@ -134,9 +134,15 @@
       set: d => { put(path, d, true); return Promise.resolve(); },
       delete: () => { del(path, true); return Promise.resolve(); },
       get: () => Promise.resolve({ exists: path in FS.docs, data: () => FS.docs[path] }),
-      update: d => (path in FS.docs ? (put(path, d, true), Promise.resolve()) : Promise.reject(Object.assign(new Error('no doc'), { code: 'not-found' }))),
+      update: d => (path in FS.docs ? (put(path, { ...FS.docs[path], ...d }, true), Promise.resolve()) : Promise.reject(Object.assign(new Error('no doc'), { code: 'not-found' }))),
       // only the widget's link doc answers; the live timer and robot docs stay silent here
-      onSnapshot: next => { if (/\/widget\/link$/.test(path)) setTimeout(() => next({ exists: path in FS.docs, data: () => FS.docs[path] }), 10); return () => {}; },
+      onSnapshot: next => {
+        const tell = () => next({ exists: path in FS.docs, data: () => FS.docs[path] });
+        if (/\/widget\/link$/.test(path)) setTimeout(tell, 10);
+        if (!/-taps$/.test(path)) return () => {};
+        setTimeout(tell, 10); FS.taps = tell;   // the widget's ticks: told again by the test
+        return () => { if (FS.taps === tell) FS.taps = null; };
+      },
     };
   }
   // min: a where('su', '>=', Timestamp) query (ms); null = the whole collection
@@ -171,6 +177,11 @@
   function fakeFirebase() {
     const db = {
       collection, doc: docRef,
+      async runTransaction(fn) {
+        const ops = [], r = await fn({ get: r => r.get(), update: (r, d) => ops.push(() => put(r.path, { ...FS.docs[r.path], ...d }, true)), delete: r => ops.push(() => del(r.path, true)) });
+        ops.forEach(f => f());
+        return r;
+      },
       batch() {
         const ops = [];
         return {
@@ -265,17 +276,17 @@
       check('Copy link copies a link the widget accepts', linkRe.test(copied) && copied.endsWith('/' + first), copied);
 
       const empty = sum();
-      g(`tasks.items.push(newTask({ title: 'W late', due: shiftKey(todayKey(), -2) }), newTask({ title: 'W soon', due: shiftKey(todayKey(), 7) }), newTask({ title: 'W far', due: shiftKey(todayKey(), 8) }), newTask({ title: 'W undated' })); saveTasks();
+      g(`tasks.items.push(newTask({ title: 'W late', due: shiftKey(todayKey(), -2) }), newTask({ title: 'W soon', due: shiftKey(todayKey(), 7) }), newTask({ title: 'W far', due: shiftKey(todayKey(), 40) }), newTask({ title: 'W undated' })); saveTasks();
         { const h = addHabit('Secret habit'); cycleCheck(h.id, todayKey()); addHabit('Other'); }
         journal.entries[todayKey()] = { rating: null, text: 'private words', updated: Date.now() }; saveJournal();
         sleepLog.entries[todayKey()] = { bed: '23:15', wake: '06:45', quality: 2 }; saveSleep();
         getDay(todayKey()).focus = 1500; saveStore(true)`);
       await wait(3000);
       const s1 = sum();
-      check('a change here is published with the sync', s1.day === today && s1.tasks.map(t => t.title).join() === 'W late,W soon', s1.tasks);
+      check('a change here is published with the sync', s1.day === today && s1.tasks.map(t => t.title).join() === 'W late,W soon,W far' && s1.tasks.every(t => Object.keys(t).join() === 'id,title,due'), s1.tasks);
       check('habits done today, Journal included', s1.habits.done === empty.habits.done + 2 && s1.habits.total === empty.habits.total + 2, s1.habits);
       check('focus minutes and goal', s1.focus === empty.focus + 25 && s1.goal === g('focusGoalMin'), s1);
-      check('each habit by name, Journal first, with today\'s tick', JSON.stringify(s1.habits.list[0]) === '{"name":"Journal","done":true}' &&
+      check('each habit by name, Journal first, with today\'s tick', JSON.stringify(s1.habits.list[0]) === '{"name":"Journal","done":true}' && s1.habits.list.slice(1).every(h => h.id) &&
         s1.habits.list.filter(h => /^(Secret habit|Other)$/.test(h.name)).map(h => h.name + h.done).join() === 'Secret habittrue,Otherfalse', s1.habits.list);
       check('sleep not logged is null, then its length in minutes', empty.sleep === null && s1.sleep === 450, [empty.sleep, s1.sleep]);
       check('no journal text, sleep times or quality', !/private|23:15|06:45|quality/.test(sent().json));
@@ -287,7 +298,33 @@
       check('many long tasks and habits stay under the rules\' 20000 characters', big[0] <= 20000 && big[1] === 61 && big[2] === 30, big);
       g(`setTaskDone(tasks.items.find(t => t.title === 'W late').id, true)`);
       await wait(3000);
-      check('a finished task leaves the widget', sum().tasks.map(t => t.title).join() === 'W soon', sum().tasks);
+      check('a finished task leaves the widget', sum().tasks.map(t => t.title).join() === 'W soon,W far', sum().tasks);
+
+      // ticks made on the widget
+      {
+        const T = title => g('tasks').items.filter(t => t.title === title), H = name => g('habitList()').find(h => h.name === name);
+        const tapsAt = 'users/A/widget/' + link().key + '-taps', at = Date.now() - 26 * 3600e3, yday = g('shiftKey(todayKey(), -1)');
+        const tap = (n, k, id, on, more) => ({ n, k, id, on, day: today, at: Date.now(), ...more });
+        const send = async (list, ms = 300) => { FS.docs[tapsAt] = { json: typeof list === 'string' ? list : JSON.stringify(list), u: 1 }; FS.taps(); await wait(ms); };
+        g(`tasks.items.push(newTask({ title: 'W daily', due: todayKey(), repeat: 'daily' })); saveTasks()`);
+        const other = H('Other'), secret = H('Secret habit'), list = [
+          tap('tapaaa1', 't', T('W soon')[0].id, true, { at, day: yday }), tap('tapaaa2', 't', T('W daily')[0].id, true),
+          tap('tapaaa3', 'h', other.id, true), tap('tapaaa4', 'h', other.id, true, { day: yday }), tap('tapaaa5', 'h', secret.id, false)];
+        await send(list, 3000);   // long enough for the sync too
+        check('a ticked task is done, from when it was ticked', T('W soon')[0].done === at, T('W soon')[0]);
+        check('a ticked repeating task makes its next one, once', T('W daily').length === 2 && T('W daily').filter(t => t.done).length === 1, T('W daily'));
+        check('habits: ticked on their own day, and unticked', H('Other').checks[today] === 1 && H('Other').checks[yday] === 1 && !(today in H('Secret habit').checks), [H('Other').checks, H('Secret habit').checks]);
+        check('they reach the account', !!cloud('users/A/tasks/' + T('W soon')[0].id).done && cloud('users/A/habits/' + other.id).checks[today] === 1);
+        check('the summary has them, and says which ticks arrived', sum().habits.list.find(h => h.name === 'Other').done && !sum().tasks.some(t => t.title === 'W soon') && JSON.parse(sent().seen).join() === list.map(t => t.n).join(), sent());
+        check('the ticks are cleared', !cloud(tapsAt));
+        await send(list);
+        check('the same ticks again change nothing', T('W daily').length === 2 && T('W soon')[0].done === at && !cloud(tapsAt), T('W daily'));
+        const before = JSON.stringify([g('tasks').items, g('habits').items]);
+        for (const bad of ['not json', '{}', JSON.stringify([null, 5, tap('tapbbb1', 't', '__proto__', true), tap('tapbbb2', 'h', '__proto__', true), tap('tapbbb3', 'h', 'constructor', true), tap('tapbbb4', 'x', other.id, true), tap('tapbbb5', 'h', other.id, 'no'), tap('tapbbb6', 'h', other.id, true, { day: '2001-01-01' }), tap('<b>', 'h', other.id, false), tap('tapbbb7', 't', 'gone', true)])]) await send(bad);
+        check('anything malformed is ignored', JSON.stringify([g('tasks').items, g('habits').items]) === before && !cloud(tapsAt));
+        await send([tap('tapccc1', 't', T('W soon')[0].id, false)]);
+        check('unticked: open again', T('W soon')[0].done === null);
+      }
 
       press(/Reset/); await wait(300);
       check('Reset: new key, old summary gone', link().key !== first && docs().length === 2 && !cloud('users/A/widget/' + first), docs());

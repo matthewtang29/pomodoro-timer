@@ -287,22 +287,33 @@ service cloud.firestore {
       // ---------------------------------------------------------------- widget/link, widget/{key}
       // rule                                         | written by
       // id 'link': owner only                        | phonewidget.js turn(): { key, created }
-      // id = the key, 40 letters/digits              | phonewidget.js turn() / publish(): { json, u }
+      // id = the key, 40 letters/digits              | phonewidget.js turn() / publish(): { json, u, seen }
       //   get: anyone who knows the key              |   read by the iPhone widget, which can't sign in
       //   list: owner only, so keys can't be found   |
       //   json: string <= 20000                      |   40 tasks at most, titles cut to 120
+      //   seen: string <= 4000 (or missing)          |   listenTaps(): the widget ticks already applied
+      // id = the key + '-taps'                       | widget/pomegranate-widget.js sendTaps(): { json, u }
+      //   create, update: anyone who knows the key,  |   ticks for tasks and habits; the app checks and
+      //     while that link is on                    |   applies them, then deletes the doc
+      //   get: owner only                            |
       match /widget/{docId} {
         allow get: if owner(uid) || docId.matches('^[A-Za-z0-9]{40}$');
         allow list, delete: if owner(uid);
         allow create, update: if owner(uid) && (
           (docId == 'link' && widgetLink(request.resource.data)) ||
           (docId.matches('^[A-Za-z0-9]{40}$') && widgetData(request.resource.data)));
+        allow create, update: if docId.matches('^[A-Za-z0-9]{40}-taps$') && widgetTaps(request.resource.data)
+          && exists(/databases/$(database)/documents/users/$(uid)/widget/$(docId.split('-')[0]));
+        function widgetTaps(d) {
+          return d.keys().hasOnly(['json', 'u']) && d.get('json', null) is string && d.json.size() <= 10000
+            && d.get('u', null) is number;
+        }
         function widgetLink(d) {
           return d.keys().hasOnly(['key', 'created']) && d.get('key', null) is string
             && d.key.matches('^[A-Za-z0-9]{40}$') && d.get('created', null) is number;
         }
         function widgetData(d) {
-          return d.keys().hasOnly(['json', 'u']) && d.get('json', null) is string && d.json.size() <= 20000
+          return d.keys().hasOnly(['json', 'u', 'seen']) && d.get('json', null) is string && d.json.size() <= 20000 && optStr(d, 'seen', 4000)
             && d.get('u', null) is number;
         }
       }

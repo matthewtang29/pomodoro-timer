@@ -661,7 +661,7 @@ const Sync = (() => {
       queueLocalNewer(kind);
       if (kind === 'planning') schedule(1000);   // not waited for below: see flushPlanning
       else if (['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => firstLoaded[k])) {
-        PhoneWidget.onReady();
+        PhoneWidget.onReady(refreshViews);
         flush().then(() => {
           if (justSignedIn) toast('Sync is on: tasks, journal and history now sync across your devices');
           justSignedIn = false;

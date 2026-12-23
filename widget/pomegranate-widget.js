@@ -1,4 +1,6 @@
-// Pomegranate: today's tasks, habits, focus and sleep on the iPhone Home Screen.
+// Pomegranate: upcoming tasks, habits, focus and sleep on the iPhone Home Screen.
+// Tap a circle to tick a task or habit without opening anything (needs Scriptable 1.8 or later);
+// tap anywhere else to open Pomegranate.
 // Runs in the free Scriptable app. Copy it from Pomegranate (Settings → Sync → iPhone widget),
 // paste it into a new script, copy your widget link there too, then run this once to connect.
 // The link is private and is kept only on this phone, inside Scriptable. Never write it in here.
@@ -6,10 +8,11 @@
 const APP_URL = 'https://matthewtang29.github.io/pomodoro-timer/';
 const LINK_RE = /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[a-z0-9-]+\/databases\/\(default\)\/documents\/users\/[A-Za-z0-9]{1,128}\/widget\/[A-Za-z0-9]{40}$/;
 const REFRESH_MIN = 15;   // the soonest iOS may refresh it; iOS picks the moment
+const UNDO_MIN = 2;       // how long a task you ticked stays listed, so a slip can be tapped again
 const SLEEP_GOAL = 7 * 60;   // a full bar: the app's own line for a good night (sleep.js)
 
 // ---------------------------------------------------------------- saved on this phone
-// { link, webapp, last: { at, data } }. A file, not the Keychain, which can't be read while the phone is locked.
+// { link, webapp, last: { at, data }, taps: [...] }. A file, not the Keychain, which can't be read while the phone is locked.
 const fm = FileManager.local();
 const savePath = fm.joinPath(fm.libraryDirectory(), 'pomegranate-widget.json');
 function readSaved() {
@@ -25,17 +28,57 @@ function save(change) {
 const pad2 = n => String(n).padStart(2, '0');
 const dayKey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
-// The summary as it stands on this phone's date: which tasks are due by now, and on a new day no
-// focus, habits or sleep yet (the app saves a new summary as soon as there are any).
-// A copy saved before the large widget existed has no sleep or habit list: those stay undefined.
+// ---------------------------------------------------------------- ticks made here
+// { n, k: 't' task | 'h' habit, id, on, day, at, sent }. The widget can't sign in, so it leaves its
+// ticks in one doc beside the summary (the link + "-taps": this link can write it, not read it).
+// The app applies each one once, the next time it's open, and lists its n in the summary's `seen`.
+// Until then they're kept here and drawn over the summary.
+const taps = () => saved.taps || [];
+function addTap(action) {   // 't:<id>:1', 'h:<id>:0'
+  const [k, id, on] = String(action).split(':'), day = dayKey(new Date());
+  if (!/^[th]$/.test(k) || !id) return;
+  const n = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const rest = taps().filter(t => !(t.k === k && t.id === id && (k === 't' || t.day === day)));
+  save({ taps: [...rest, { n, k, id, on: on === '1', day, at: Date.now() }].slice(-60) });
+}
+// all of them each time (another phone may have replaced the doc), but not on every refresh
+async function sendTaps() {
+  if (!taps().some(t => !t.sent || Date.now() - t.sent > 10 * 60000)) return;
+  try {
+    const req = new Request(saved.link + '-taps'), sending = taps().map(t => t.n);
+    req.method = 'PATCH';
+    req.timeoutInterval = 10;
+    req.headers = { 'Content-Type': 'application/json' };
+    req.body = JSON.stringify({ fields: {
+      json: { stringValue: JSON.stringify(taps().map(({ sent, ...t }) => t)) }, u: { integerValue: String(Date.now()) },
+    } });
+    await req.loadString();
+    if (req.response.statusCode !== 200) throw new Error('ticks not sent: ' + req.response.statusCode);
+    save({ taps: taps().map(t => (sending.includes(t.n) ? { ...t, sent: Date.now() } : t)) });
+  } catch (e) { console.log(String(e)); }   // kept, and tried again at the next refresh
+}
+
+// The summary as it stands on this phone's date, with the ticks made here: which tasks are due by
+// now, and on a new day no focus, habits or sleep yet (the app saves a new summary as soon as there
+// are any). A copy saved by an older version has no sleep, habit list or ids: those stay undefined.
 function forToday(s) {
   const today = dayKey(new Date()), newDay = s.day < today;
-  const list = s.tasks.filter(t => t.due <= today).map(t => ({ title: t.title, overdue: t.due < today }));
-  const names = Array.isArray(s.habits.list) ? s.habits.list.map(h => ({ name: String(h.name), done: !newDay && !!h.done })) : undefined;
+  const tapOf = (k, id) => (id ? taps().find(t => t.k === k && t.id === id && (k === 't' || t.day === today)) : undefined);
+  const fresh = t => !!t && Date.now() - t.at < UNDO_MIN * 60000;
+  const tasks = s.tasks.map(t => {
+    const tap = tapOf('t', t.id), done = !!tap && tap.on;
+    return { id: t.id, title: t.title, due: t.due, done, overdue: !done && t.due < today, gone: done && !fresh(tap) };
+  }).filter(t => !t.gone);
+  let { done, total } = s.habits;
+  if (newDay) done = 0;
+  const names = Array.isArray(s.habits.list) ? s.habits.list.map(h => {
+    const was = !newDay && !!h.done, tap = tapOf('h', h.id), is = tap ? tap.on : was;
+    done += is - was;
+    return { id: h.id, name: String(h.name), done: is, fresh: fresh(tap) };
+  }) : undefined;
   return {
-    tasks: { open: list.length, overdue: list.filter(t => t.overdue).length, list },
-    next: s.tasks.filter(t => t.due > today).map(t => ({ title: t.title, due: t.due })),
-    habits: { done: newDay ? 0 : s.habits.done, total: s.habits.total, list: names },
+    tasks, open: tasks.filter(t => !t.done && t.due <= today).length, overdue: tasks.filter(t => t.overdue).length,
+    habits: { done, total, list: names },
     sleep: s.sleep === undefined ? undefined : newDay ? null : s.sleep,   // minutes, null = not logged
     focus: { min: newDay ? 0 : s.focus, goal: s.goal },
   };
@@ -51,9 +94,11 @@ async function load() {
     const text = await req.loadString();
     status = req.response.statusCode;
     if (status === 200) {
-      const data = JSON.parse(JSON.parse(text).fields.json.stringValue);   // see phonewidget.js summary()
+      const { fields } = JSON.parse(text), data = JSON.parse(fields.json.stringValue);   // see phonewidget.js summary()
       if (data.v !== 1) throw new Error('unknown version');
-      save({ last: { at: Date.now(), data } });
+      const seen = fields.seen ? JSON.parse(fields.seen.stringValue) : [];
+      save({ last: { at: Date.now(), data }, taps: taps().filter(t => !seen.includes(t.n)) });
+      await sendTaps();
       return { data: forToday(data), at: Date.now(), old: false };
     }
   } catch (e) { console.log(String(e)); }
@@ -94,32 +139,60 @@ function bar(box, width, part) {
   }
   track.addSpacer();
 }
-function taskRow(box, t, size) {
-  const r = row(box);
-  const icon = r.addImage(SFSymbol.named(t.overdue ? 'exclamationmark.circle.fill' : 'circle').image);
+const ICON = { late: 'exclamationmark.circle.fill', done: 'checkmark.circle.fill', open: 'circle' };
+// The circle, in a box big enough to tap. iOS only takes the tap on a box with a size and a background.
+const EDGE = 8;   // how far the box reaches left of the circle: lists start this much further left
+function circle(box, state, size, height, action, label) {
+  const b = row(box);
+  b.size = new Size(EDGE + size + 6, height);
+  b.addSpacer(EDGE);
+  const icon = b.addImage(SFSymbol.named(ICON[state]).image);
   icon.imageSize = new Size(size, size);
-  icon.tintColor = t.overdue ? C.late : C.muted;
-  r.addSpacer(6);
-  text(r, t.title, size, C.text);
+  icon.tintColor = state === 'late' ? C.late : state === 'done' ? C.accent : C.muted;
+  b.addSpacer();
+  if (action) tappable(b, action, label);
+}
+function tappable(b, action, label) {
+  if (typeof b.setAction !== 'function') return;   // Scriptable before 1.8: the tap opens the app
+  b.backgroundColor = C.bg;
+  b.setAction(label, { id: action });
+}
+function taskRow(box, t, size, height) {
+  const r = row(box);
+  r.size = new Size(0, height);
+  circle(r, t.done ? 'done' : t.overdue ? 'late' : 'open', size + 3, height, t.id && `t:${t.id}:${t.done ? 0 : 1}`, `${t.done ? 'Not done' : 'Done'}: ${t.title}`);
+  text(r, t.title, size, t.done ? C.muted : C.text);
   r.addSpacer();
-  if (t.when) whenLabel(r, t.when, 11, new Size(26, 16));
+  const when = whenOf(t.due);
+  if (!when) return;
+  r.addSpacer(6);   // its own width, so a long title can't squeeze it
+  const w = row(r);
+  w.size = new Size(when.length > 3 ? 40 : 28, height);
+  w.addSpacer();
+  text(w, when, 11, C.muted);
 }
-function whenLabel(r, s, size, room) {   // its own width, so a long title can't squeeze it
-  r.addSpacer(6);
-  const box = row(r);
-  box.size = room;
-  box.addSpacer();
-  text(box, s, size, C.muted);
+// '' by today, the weekday within a week, then the date
+function whenOf(due) {
+  const now = new Date(), d = new Date(`${due}T12:00:00`), f = new DateFormatter();
+  if (due <= dayKey(now)) return '';
+  f.dateFormat = due <= dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6)) ? 'EEE' : 'MMM d';
+  return f.string(d);
 }
-// Overdue, then today, then the week ahead with its weekday
-function upcoming(d) {
-  const day = new DateFormatter();
-  day.dateFormat = 'EEE';
-  return [...d.tasks.list, ...d.next.map(t => ({ title: t.title, when: day.string(new Date(`${t.due}T12:00:00`)) }))];
+// The whole of it is the button. Journal has no id: it's ticked by writing, so a tap opens the app.
+function habitCell(box, h, size, width, height) {
+  const c = row(box);
+  c.size = new Size(width, height);
+  circle(c, h.done ? 'done' : 'open', size + 3, height);
+  text(c, h.name, size, h.done ? C.muted : C.text);
+  c.addSpacer();
+  if (h.id) tappable(c, `h:${h.id}:${h.done ? 0 : 1}`, `${h.done ? 'Not done' : 'Done'}: ${h.name}`);
 }
-function taskList(box, tasks, size, gap) {
-  if (!tasks.length) text(box, 'Nothing due this week', size, C.green).minimumScaleFactor = 0.8;
-  tasks.forEach((t, i) => { if (i) box.addSpacer(gap); taskRow(box, t, size); });
+// Too many habits: the ones still to do come first (and one just ticked stays put)
+function pickHabits(habits, max) {
+  if (habits.length <= max) return habits;
+  const first = h => !h.done || h.fresh;
+  const keep = new Set([...habits.filter(first), ...habits.filter(h => !first(h))].slice(0, max));
+  return habits.filter(h => keep.has(h));
 }
 const oldNote = r => {   // when the copy shown is from
   const at = new Date(r.at), f = new DateFormatter();
@@ -127,11 +200,13 @@ const oldNote = r => {   // when the copy shown is from
   return `As of ${f.string(at)}`;
 };
 const taskCount = d => {
-  const { open, overdue } = d.tasks;
+  const { open, overdue } = d;
   if (!open) return '';
   return overdue ? `${overdue} overdue` : `${open} due today`;
 };
-const countColor = d => (d.tasks.overdue ? C.late : C.muted);
+// beside the tasks' heading: how old the copy is, or how many didn't fit, or the count
+const tasksNote = (r, max) => (r.old ? oldNote(r) : r.data.tasks.length > max ? `+${r.data.tasks.length - max} more` : taskCount(r.data));
+const countColor = d => (d.overdue ? C.late : C.muted);
 
 // Widget widths differ by iPhone; the bars need theirs in points
 function smallWidth() {
@@ -139,62 +214,39 @@ function smallWidth() {
   return w >= 414 ? 169 : w >= 390 ? 158 : 148;
 }
 
-function drawSmall(w, r) {
-  const d = r.data, inner = smallWidth() - 28;
-  w.setPadding(14, 14, 14, 14);
-  const top = row(w);
-  text(top, mins(d.focus.min), 17, C.text, 'bold');
-  text(top, ` / ${mins(d.focus.goal)}`, 12, C.muted);
-  top.addSpacer();
-  w.addSpacer(5);
-  bar(w, inner, d.focus.min / d.focus.goal);
-  w.addSpacer();
-  const tasks = upcoming(d);
-  taskList(w, tasks.slice(0, 3), 13, 5);
-  w.addSpacer();
-  const foot = row(w);
-  if (r.old) { text(foot, oldNote(r), 11, C.muted); return; }
-  text(foot, `Habits ${d.habits.done}/${d.habits.total}`, 11, C.muted, 'medium');
-  foot.addSpacer();
-  text(foot, tasks.length > 3 ? `+${tasks.length - 3} more` : taskCount(d), 11, countColor(d), 'medium');
+// Small and medium: a heading, then as many lines as fit
+const PAD = 12, LINE = 22, HEAD = 20;
+const lineCount = () => Math.floor((smallWidth() - 2 * PAD - HEAD) / LINE);   // a medium widget is as tall as a small one
+function heading(box, label, right, color) {
+  const h = row(box);
+  h.size = new Size(0, HEAD);
+  h.addSpacer(EDGE);
+  text(h, label, 13, C.text, 'bold');
+  h.addSpacer();
+  if (right) text(h, right, 11, color || C.muted, 'medium');
 }
-
+function taskColumn(box, r) {
+  const d = r.data, max = lineCount();
+  heading(box, 'Upcoming', tasksNote(r, max), r.old ? C.muted : countColor(d));
+  d.tasks.slice(0, max).forEach(t => taskRow(box, t, 13, LINE));
+  if (!d.tasks.length) { const e = row(box); e.addSpacer(EDGE); text(e, 'Nothing coming up', 13, C.green); }
+  box.addSpacer();
+}
+function drawSmall(w, r) {
+  w.setPadding(PAD, PAD - EDGE, PAD, PAD);
+  taskColumn(w, r);
+}
 function drawMedium(w, r) {
-  const d = r.data;
-  w.setPadding(16, 16, 16, 16);
+  const { habits } = r.data, side = 118, tall = smallWidth() - 2 * PAD;
+  w.setPadding(PAD, PAD - EDGE, PAD, PAD);
   const cols = w.addStack();
   cols.layoutHorizontally();
-  const left = cols.addStack();
-  left.layoutVertically();
-  const tall = smallWidth() - 32;   // a medium widget is as tall as a small one
-  left.size = new Size(96, tall);
-  const stat = (label, value, of, part) => {
-    const top = row(left);
-    text(top, label, 11, C.muted, 'medium');
-    top.addSpacer();
-    text(top, `of ${of}`, 11, C.muted);
-    left.addSpacer(2);
-    const v = row(left);
-    text(v, value, 22, C.text, 'bold');
-    v.addSpacer();
-    left.addSpacer(5);
-    bar(left, 96, part);
-  };
-  stat('Focus', mins(d.focus.min), mins(d.focus.goal), d.focus.min / d.focus.goal);
-  left.addSpacer();
-  stat('Habits', String(d.habits.done), String(d.habits.total), d.habits.done / d.habits.total);
-  cols.addSpacer(20);
-  const right = cols.addStack();
-  right.layoutVertically();
-  right.size = new Size(0, tall);
-  const head = row(right);
-  text(head, 'Upcoming', 15, C.text, 'bold');
-  head.addSpacer();
-  text(head, r.old ? oldNote(r) : taskCount(d), 11, r.old ? C.muted : countColor(d), 'medium');
-  right.addSpacer(8);
-  const tasks = upcoming(d), max = tasks.length > 5 ? 4 : 5;   // the last line says how many more
-  taskList(right, tasks.slice(0, max), 13, 5);
-  if (tasks.length > max) { right.addSpacer(5); text(right, `+${tasks.length - max} more`, 11, C.muted); }
+  const column = width => { const c = cols.addStack(); c.layoutVertically(); c.size = new Size(width, tall); return c; };
+  taskColumn(column(largeSize()[0] - 2 * PAD + EDGE - side - 4), r);
+  cols.addSpacer(4);
+  const right = column(side);
+  heading(right, 'Habits', `${habits.done}/${habits.total}`);
+  pickHabits(habits.list || [], lineCount()).forEach(h => habitCell(right, h, 13, side, LINE));
   right.addSpacer();
 }
 
@@ -205,31 +257,24 @@ function largeSize() {   // where a size isn't known, the next one down: too sma
     : w >= 375 ? (h > 700 ? [329, 345] : [321, 324]) : [292, 311];
 }
 function drawLarge(w, r) {
-  const d = r.data, [width, height] = largeSize(), pad = 18, inner = width - 2 * pad, gap = 7;
-  w.setPadding(pad, pad, pad, pad);
+  const d = r.data, [width, height] = largeSize(), pad = 18, inner = width - 2 * pad, LINE = 24;
+  w.setPadding(pad, pad - EDGE, pad, pad);
+  const line = () => { const h = row(w); h.addSpacer(EDGE); return h; };
   const heading = (label, right, color) => {
-    const h = row(w);
+    const h = line();
     text(h, label, 12, C.text, 'medium');
     h.addSpacer();
     if (right) text(h, right, 12, color || C.muted, 'medium');
   };
   const meter = (label, value, of, part) => {
-    const h = row(w);
+    const h = line();
     text(h, label, 12, C.text, 'medium');
     h.addSpacer();
     text(h, value, 14, value === 'Not logged' ? C.muted : C.text, value === 'Not logged' ? '' : 'bold');
     if (of) text(h, of, 12, C.muted);
     w.addSpacer(5);
-    bar(w, inner, part);
+    bar(line(), inner, part);
   };
-  const line = (box, icon, tint, s, color) => {
-    const i = box.addImage(SFSymbol.named(icon).image);
-    i.imageSize = new Size(15, 15);
-    i.tintColor = tint;
-    box.addSpacer(8);
-    text(box, s, 14, color);
-  };
-
   if (d.sleep !== undefined) {
     if (d.sleep === null) meter('Sleep', 'Not logged', '', 0);
     else meter('Sleep', mins(d.sleep), ` / ${mins(SLEEP_GOAL)}`, d.sleep / SLEEP_GOAL);
@@ -239,52 +284,43 @@ function drawLarge(w, r) {
   w.addSpacer(15);
 
   // the lines that fit under the two headings; habits take at most half, two to a line
-  const lines = Math.floor((height - 2 * pad - 122) / (17 + gap));
+  const lines = Math.floor((height - 2 * pad - 122) / LINE);
   const habits = d.habits.list || [], maxHabits = 2 * Math.floor(lines / 2);
-  let shown = habits;
-  if (habits.length > maxHabits) {   // too many: the ones still to do come first, and the last place says how many are left out
-    const keep = new Set([...habits.filter(h => !h.done), ...habits.filter(h => h.done)].slice(0, maxHabits - 1));
-    shown = habits.filter(h => keep.has(h));
-  }
+  const shown = pickHabits(habits, habits.length > maxHabits ? maxHabits - 1 : maxHabits);   // the last place says how many are left out
   const extra = d.habits.list ? Math.max(habits.length, d.habits.total) - shown.length : 0;
   const habitLines = Math.max(1, Math.ceil((shown.length + (extra > 0 ? 1 : 0)) / 2));
 
-  heading('Tasks', r.old ? oldNote(r) : taskCount(d), r.old ? C.muted : countColor(d));
-  const tasks = upcoming(d);
-  const room = lines - habitLines, max = tasks.length > room ? room - 1 : room;
-  if (!tasks.length) { w.addSpacer(gap); text(w, 'Nothing due this week', 14, C.green); }
-  tasks.slice(0, max).forEach(t => {
-    w.addSpacer(gap);
-    const h = row(w);
-    line(h, t.overdue ? 'exclamationmark.circle.fill' : 'circle', t.overdue ? C.late : C.muted, t.title, C.text);
-    h.addSpacer();
-    if (t.when) whenLabel(h, t.when, 12, new Size(30, 17));
-  });
-  if (tasks.length > max) { w.addSpacer(gap); text(w, `+${tasks.length - max} more`, 12, C.muted); }
+  const { tasks } = d, max = lines - habitLines;
+  heading('Upcoming', tasksNote(r, max), r.old ? C.muted : countColor(d));
+  w.addSpacer(3);
+  if (!tasks.length) text(line(), 'Nothing coming up', 14, C.green);
+  tasks.slice(0, max).forEach(t => taskRow(w, t, 14, LINE));
   w.addSpacer();
 
   heading('Habits', `${d.habits.done} of ${d.habits.total}`);
-  if (!d.habits.list) { w.addSpacer(gap); bar(w, inner, d.habits.done / d.habits.total); return; }
-  const cells = extra > 0 ? [...shown, { more: extra }] : shown;
+  w.addSpacer(3);
+  if (!d.habits.list) { bar(line(), inner, d.habits.done / d.habits.total); return; }
+  const cells = extra > 0 ? [...shown, { more: extra }] : shown, half = (inner + EDGE - 4) / 2;
   for (let i = 0; i < cells.length; i += 2) {
-    w.addSpacer(gap);
     const h = row(w);
     [cells[i], cells[i + 1]].forEach((c, k) => {
-      if (k) h.addSpacer(12);
+      if (k) h.addSpacer(4);
+      if (c && !c.more) { habitCell(h, c, 14, half, LINE); return; }
       const cell = row(h);
-      cell.size = new Size((inner - 12) / 2, 17);
-      if (c && c.more) text(cell, `+${c.more} more`, 12, C.muted);
-      else if (c) line(cell, c.done ? 'checkmark.circle.fill' : 'circle', c.done ? C.accent : C.muted, c.name, c.done ? C.muted : C.text);
+      cell.size = new Size(half, LINE);
+      cell.addSpacer(EDGE);
+      if (c) text(cell, `+${c.more} more`, 12, C.muted);
       cell.addSpacer();
     });
   }
 }
 
+const opensApp = () => saved.webapp !== false;
 function build(r, family) {
   const w = new ListWidget();
   w.backgroundColor = C.bg;
   // webapp:// opens the installed Home Screen app on newer iOS versions; https opens Safari
-  w.url = saved.webapp ? APP_URL.replace(/^https:/, 'webapp:') : APP_URL;
+  w.url = opensApp() ? APP_URL.replace(/^https:/, 'webapp:') : APP_URL;
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60000);
   if (r.problem) {
     w.setPadding(14, 14, 14, 14);
@@ -322,12 +358,13 @@ async function menu() {
   const r = await load();
   const a = new Alert();
   a.title = 'Pomegranate widget';
-  a.message = r.problem || (r.old ? 'Connected, but it could not refresh just now.' : 'Connected. Add a Scriptable widget to your Home Screen, then hold it, tap Edit Widget and choose this script.');
+  a.message = r.problem || (r.old ? 'Connected, but it could not refresh just now.' : 'Connected. Add a Scriptable widget to your Home Screen, then hold it, tap Edit Widget, choose this script and set When Interacting to Run Script.' +
+    (typeof new ListWidget().addButton === 'function' ? '' : ' To tick things on the widget, update Scriptable to 1.8 or later.'));
   a.addAction('Preview small');
   a.addAction('Preview medium');
   a.addAction('Preview large');
   a.addAction('Use the link I just copied');
-  a.addAction(saved.webapp ? 'Tap opens: Home Screen app (change)' : 'Tap opens: Safari (change)');
+  a.addAction(opensApp() ? 'Tap opens: Home Screen app (change)' : 'Tap opens: Safari (change)');
   a.addDestructiveAction('Disconnect');
   a.addCancelAction('Close');
   const pick = await a.presentSheet();
@@ -336,13 +373,19 @@ async function menu() {
   if (pick === 2) await build(r, 'large').presentLarge();
   if (pick === 3 && await connect()) await menu();
   if (pick === 4) {
-    save({ webapp: !saved.webapp });
-    await say(saved.webapp ? 'Taps open the Home Screen app' : 'Taps open Safari',
-      saved.webapp ? 'This needs a newer iOS version. If tapping the widget does nothing, change it back here.' : 'You may need to sign in to Pomegranate once in Safari.');
+    save({ webapp: !opensApp() });
+    await say(opensApp() ? 'Taps open the Home Screen app' : 'Taps open Safari',
+      opensApp() ? 'This needs a newer iOS version. If tapping the widget does nothing, change it back here.' : 'You may need to sign in to Pomegranate once in Safari.');
   }
   if (pick === 5) { saved = {}; save({}); }
 }
 
-if (config.runsInWidget) Script.setWidget(build(await load(), config.widgetFamily));
+// A tapped circle runs this once with the action, then iOS runs it again to redraw
+const action = args.widgetAction && args.widgetAction.id;
+if (action && saved.last) {
+  addTap(action);
+  Script.setWidget(build({ data: forToday(saved.last.data), at: saved.last.at, old: false }, config.widgetFamily));
+  await sendTaps();
+} else if (config.runsInWidget) Script.setWidget(build(await load(), config.widgetFamily));
 else await menu();
 Script.complete();

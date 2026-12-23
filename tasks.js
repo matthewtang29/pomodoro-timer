@@ -281,10 +281,10 @@ function renameProject(from, to) {
   return true;
 }
 
-function setTaskDone(id, done) {
+function setTaskDone(id, done, at = Date.now()) {   // at: when it was ticked, if earlier (phonewidget.js)
   const t = taskById(id);
   if (!t) return;
-  t.done = done ? Date.now() : null;
+  t.done = done ? at : null;
   // credit a session that's running right now
   if (typeof liveSession !== 'undefined' && liveSession) {
     liveSession.tasksDone = liveSession.tasksDone || [];
