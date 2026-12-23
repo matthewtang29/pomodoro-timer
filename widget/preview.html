@@ -153,6 +153,7 @@
   const cases = [
     ['A usual day', { reply: ok(usual) }],
     ['A busy day (9 due, goal passed)', { reply: ok(busy) }],
+    ['Upcoming only (nothing due today)', { reply: ok(data([{ title: 'Calculus quiz review', due: key(1) }, { title: 'Hand in the physics problem set', due: key(3) }, { title: 'Call home', due: key(6) }, { title: 'Water plants', due: key(6) }], [2, 5], [30, 120])) }],
     ['Everything done', { reply: ok(data([], [5, 5], [120, 120])) }],
     ['A new morning', { reply: ok(data([task('Gym')], [0, 5], [0, 120])) }],
     ['No internet: last numbers, with their time', { reply: new Error('offline'), file: { link: LINK, last: { at: Date.now() - 26 * hour, data: usual } } }],
@@ -208,14 +209,17 @@
   check('reads only the saved link, once', a.asked.join() === LINK, a.asked);
   const over = await run({ family: 'medium', reply: ok(data([{ title: 'Due yesterday', due: key(-1) }, { title: 'Due today', due: key(0) }, { title: 'Due tomorrow', due: key(1) }], [4, 5], [90, 120], key(-1))) });
   const overSay = words(over.widget).join('|');
-  check('after midnight: focus and habits start at 0, tasks move on', /0m/.test(overSay) && /Habits\|of 5\|0/.test(overSay) && /1 overdue/.test(overSay) && /Due today/.test(overSay) && !/tomorrow/.test(overSay), overSay);
+  check('after midnight: focus and habits start at 0, tasks move on', /0m/.test(overSay) && /Habits\|of 5\|0/.test(overSay) && /1 overdue/.test(overSay) && /Due today\|Due tomorrow\|\w{3}$/.test(overSay), overSay);
   check('tapping opens the app', a.widget.url === 'https://matthewtang29.github.io/pomodoro-timer/', a.widget.url);
   const wait = a.widget.refreshAfterDate - Date.now();
   check('refreshes in about 15 minutes', wait > 14 * 60000 && wait <= 15 * 60000, wait);
   check('small: focus, habits, overdue', /45m\| \/ 2h/.test(say('A usual daysmall')) && /Habits 3\/5\|1 overdue/.test(say('A usual daysmall')), say('A usual daysmall'));
-  check('small busy: 3 tasks, 6 more', /\+6 more/.test(say('A busy day (9 due, goal passed)small')), say('A busy day (9 due, goal passed)small'));
-  check('medium busy: 4 tasks, 5 more', /Laundry\|\+5 more/.test(say('A busy day (9 due, goal passed)medium')), say('A busy day (9 due, goal passed)medium'));
+  check('small busy: 3 tasks, 7 more', /\+7 more/.test(say('A busy day (9 due, goal passed)small')), say('A busy day (9 due, goal passed)small'));
+  check('medium busy: 4 tasks, 6 more', /Laundry\|\+6 more/.test(say('A busy day (9 due, goal passed)medium')), say('A busy day (9 due, goal passed)medium'));
   check('over an hour reads as hours', /2h 45m/.test(say('A busy day (9 due, goal passed)medium')));
+  const wd = n => new Date(key(n) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' }), up = 'Upcoming only (nothing due today)';
+  check('small: the week ahead, with weekdays', say(up + 'small').includes(`Calculus quiz review|${wd(1)}|Hand in the physics problem set|${wd(3)}|Call home|${wd(6)}`) && /\+1 more$/.test(say(up + 'small')), say(up + 'small'));
+  check('medium: Upcoming, the week ahead, with weekdays', /Upcoming/.test(say(up + 'medium')) && say(up + 'medium').endsWith(`Water plants|${wd(6)}`), say(up + 'medium'));
   check('all clear', /Nothing due/.test(say('Everything donesmall')) && !/ due\|| overdue/.test(say('Everything donesmall').replace('Nothing due', '')));
   check('offline says when, with the weekday', /As of \w{3} \d/.test(say('No internet: last numbers, with their timesmall')), say('No internet: last numbers, with their timesmall'));
   check('not connected: asks nothing, tap runs the script', got['Not connected yetsmall'].asked.length === 0 && /^scriptable:/.test(got['Not connected yetsmall'].widget.url));

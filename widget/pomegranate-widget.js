@@ -102,13 +102,24 @@ function taskRow(box, t, size) {
   r.addSpacer(6);
   text(r, t.title, size, C.text);
   r.addSpacer();
+  if (t.when) whenLabel(r, t.when, 11, new Size(26, 16));
 }
-function taskList(box, d, max, size, gap) {
-  if (!d.tasks.open) {
-    text(box, 'Nothing due', size, C.green);
-    return;
-  }
-  d.tasks.list.slice(0, max).forEach((t, i) => { if (i) box.addSpacer(gap); taskRow(box, t, size); });
+function whenLabel(r, s, size, room) {   // its own width, so a long title can't squeeze it
+  r.addSpacer(6);
+  const box = row(r);
+  box.size = room;
+  box.addSpacer();
+  text(box, s, size, C.muted);
+}
+// Overdue, then today, then the week ahead with its weekday
+function upcoming(d) {
+  const day = new DateFormatter();
+  day.dateFormat = 'EEE';
+  return [...d.tasks.list, ...d.next.map(t => ({ title: t.title, when: day.string(new Date(`${t.due}T12:00:00`)) }))];
+}
+function taskList(box, tasks, size, gap) {
+  if (!tasks.length) text(box, 'Nothing due this week', size, C.green).minimumScaleFactor = 0.8;
+  tasks.forEach((t, i) => { if (i) box.addSpacer(gap); taskRow(box, t, size); });
 }
 const oldNote = r => {   // when the copy shown is from
   const at = new Date(r.at), f = new DateFormatter();
@@ -118,7 +129,7 @@ const oldNote = r => {   // when the copy shown is from
 const taskCount = d => {
   const { open, overdue } = d.tasks;
   if (!open) return '';
-  return overdue ? `${overdue} overdue` : `${open} due`;
+  return overdue ? `${overdue} overdue` : `${open} due today`;
 };
 const countColor = d => (d.tasks.overdue ? C.late : C.muted);
 
@@ -138,13 +149,14 @@ function drawSmall(w, r) {
   w.addSpacer(5);
   bar(w, inner, d.focus.min / d.focus.goal);
   w.addSpacer();
-  taskList(w, d, 3, 13, 5);
+  const tasks = upcoming(d);
+  taskList(w, tasks.slice(0, 3), 13, 5);
   w.addSpacer();
   const foot = row(w);
   if (r.old) { text(foot, oldNote(r), 11, C.muted); return; }
   text(foot, `Habits ${d.habits.done}/${d.habits.total}`, 11, C.muted, 'medium');
   foot.addSpacer();
-  text(foot, d.tasks.open > 3 ? `+${d.tasks.open - 3} more` : taskCount(d), 11, countColor(d), 'medium');
+  text(foot, tasks.length > 3 ? `+${tasks.length - 3} more` : taskCount(d), 11, countColor(d), 'medium');
 }
 
 function drawMedium(w, r) {
@@ -176,13 +188,13 @@ function drawMedium(w, r) {
   right.layoutVertically();
   right.size = new Size(0, tall);
   const head = row(right);
-  text(head, 'Today', 15, C.text, 'bold');
+  text(head, 'Upcoming', 15, C.text, 'bold');
   head.addSpacer();
   text(head, r.old ? oldNote(r) : taskCount(d), 11, r.old ? C.muted : countColor(d), 'medium');
   right.addSpacer(8);
-  const max = d.tasks.open > 5 ? 4 : 5;   // the last line says how many more
-  taskList(right, d, max, 13, 5);
-  if (d.tasks.open > max) { right.addSpacer(5); text(right, `+${d.tasks.open - max} more`, 11, C.muted); }
+  const tasks = upcoming(d), max = tasks.length > 5 ? 4 : 5;   // the last line says how many more
+  taskList(right, tasks.slice(0, max), 13, 5);
+  if (tasks.length > max) { right.addSpacer(5); text(right, `+${tasks.length - max} more`, 11, C.muted); }
   right.addSpacer();
 }
 
@@ -238,9 +250,7 @@ function drawLarge(w, r) {
   const habitLines = Math.max(1, Math.ceil((shown.length + (extra > 0 ? 1 : 0)) / 2));
 
   heading('Tasks', r.old ? oldNote(r) : taskCount(d), r.old ? C.muted : countColor(d));
-  const day = new DateFormatter();
-  day.dateFormat = 'EEE';
-  const tasks = [...d.tasks.list, ...d.next.map(t => ({ title: t.title, when: day.string(new Date(`${t.due}T12:00:00`)) }))];
+  const tasks = upcoming(d);
   const room = lines - habitLines, max = tasks.length > room ? room - 1 : room;
   if (!tasks.length) { w.addSpacer(gap); text(w, 'Nothing due this week', 14, C.green); }
   tasks.slice(0, max).forEach(t => {
@@ -248,13 +258,7 @@ function drawLarge(w, r) {
     const h = row(w);
     line(h, t.overdue ? 'exclamationmark.circle.fill' : 'circle', t.overdue ? C.late : C.muted, t.title, C.text);
     h.addSpacer();
-    if (t.when) {   // its own width, so a long title can't squeeze it
-      h.addSpacer(6);
-      const when = row(h);
-      when.size = new Size(30, 17);
-      when.addSpacer();
-      text(when, t.when, 12, C.muted);
-    }
+    if (t.when) whenLabel(h, t.when, 12, new Size(30, 17));
   });
   if (tasks.length > max) { w.addSpacer(gap); text(w, `+${tasks.length - max} more`, 12, C.muted); }
   w.addSpacer();
