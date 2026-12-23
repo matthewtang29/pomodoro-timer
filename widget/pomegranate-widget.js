@@ -1,4 +1,4 @@
-// Pomegranate: today's tasks, habits and focus on the iPhone Home Screen.
+// Pomegranate: today's tasks, habits, focus and sleep on the iPhone Home Screen.
 // Runs in the free Scriptable app. Copy it from Pomegranate (Settings → Sync → iPhone widget),
 // paste it into a new script, copy your widget link there too, then run this once to connect.
 // The link is private and is kept only on this phone, inside Scriptable. Never write it in here.
@@ -6,6 +6,7 @@
 const APP_URL = 'https://matthewtang29.github.io/pomodoro-timer/';
 const LINK_RE = /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[a-z0-9-]+\/databases\/\(default\)\/documents\/users\/[A-Za-z0-9]{1,128}\/widget\/[A-Za-z0-9]{40}$/;
 const REFRESH_MIN = 15;   // the soonest iOS may refresh it; iOS picks the moment
+const SLEEP_GOAL = 7 * 60;   // a full bar: the app's own line for a good night (sleep.js)
 
 // ---------------------------------------------------------------- saved on this phone
 // { link, webapp, last: { at, data } }. A file, not the Keychain, which can't be read while the phone is locked.
@@ -25,13 +26,17 @@ const pad2 = n => String(n).padStart(2, '0');
 const dayKey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
 // The summary as it stands on this phone's date: which tasks are due by now, and on a new day no
-// focus or habits yet (the app saves a new summary as soon as there are any).
+// focus, habits or sleep yet (the app saves a new summary as soon as there are any).
+// A copy saved before the large widget existed has no sleep or habit list: those stay undefined.
 function forToday(s) {
   const today = dayKey(new Date()), newDay = s.day < today;
   const list = s.tasks.filter(t => t.due <= today).map(t => ({ title: t.title, overdue: t.due < today }));
+  const names = Array.isArray(s.habits.list) ? s.habits.list.map(h => ({ name: String(h.name), done: !newDay && !!h.done })) : undefined;
   return {
     tasks: { open: list.length, overdue: list.filter(t => t.overdue).length, list },
-    habits: { done: newDay ? 0 : s.habits.done, total: s.habits.total },
+    next: s.tasks.filter(t => t.due > today).map(t => ({ title: t.title, due: t.due })),
+    habits: { done: newDay ? 0 : s.habits.done, total: s.habits.total, list: names },
+    sleep: s.sleep === undefined ? undefined : newDay ? null : s.sleep,   // minutes, null = not logged
     focus: { min: newDay ? 0 : s.focus, goal: s.goal },
   };
 }
@@ -181,6 +186,96 @@ function drawMedium(w, r) {
   right.addSpacer();
 }
 
+// Large, top to bottom: last night's sleep, today's focus, tasks (due now, then the week ahead), habits by name
+function largeSize() {   // where a size isn't known, the next one down: too small only leaves a margin
+  const s = Device.screenSize(), w = Math.min(s.width, s.height), h = Math.max(s.width, s.height);
+  return w >= 428 ? [364, 382] : w >= 414 ? (h > 800 ? [360, 379] : [348, 357]) : w >= 390 ? [338, 354]
+    : w >= 375 ? (h > 700 ? [329, 345] : [321, 324]) : [292, 311];
+}
+function drawLarge(w, r) {
+  const d = r.data, [width, height] = largeSize(), pad = 18, inner = width - 2 * pad, gap = 7;
+  w.setPadding(pad, pad, pad, pad);
+  const heading = (label, right, color) => {
+    const h = row(w);
+    text(h, label, 12, C.text, 'medium');
+    h.addSpacer();
+    if (right) text(h, right, 12, color || C.muted, 'medium');
+  };
+  const meter = (label, value, of, part) => {
+    const h = row(w);
+    text(h, label, 12, C.text, 'medium');
+    h.addSpacer();
+    text(h, value, 14, value === 'Not logged' ? C.muted : C.text, value === 'Not logged' ? '' : 'bold');
+    if (of) text(h, of, 12, C.muted);
+    w.addSpacer(5);
+    bar(w, inner, part);
+  };
+  const line = (box, icon, tint, s, color) => {
+    const i = box.addImage(SFSymbol.named(icon).image);
+    i.imageSize = new Size(15, 15);
+    i.tintColor = tint;
+    box.addSpacer(8);
+    text(box, s, 14, color);
+  };
+
+  if (d.sleep !== undefined) {
+    if (d.sleep === null) meter('Sleep', 'Not logged', '', 0);
+    else meter('Sleep', mins(d.sleep), ` / ${mins(SLEEP_GOAL)}`, d.sleep / SLEEP_GOAL);
+    w.addSpacer(11);
+  }
+  meter('Focus today', mins(d.focus.min), ` / ${mins(d.focus.goal)}`, d.focus.min / d.focus.goal);
+  w.addSpacer(15);
+
+  // the lines that fit under the two headings; habits take at most half, two to a line
+  const lines = Math.floor((height - 2 * pad - 122) / (17 + gap));
+  const habits = d.habits.list || [], maxHabits = 2 * Math.floor(lines / 2);
+  let shown = habits;
+  if (habits.length > maxHabits) {   // too many: the ones still to do come first, and the last place says how many are left out
+    const keep = new Set([...habits.filter(h => !h.done), ...habits.filter(h => h.done)].slice(0, maxHabits - 1));
+    shown = habits.filter(h => keep.has(h));
+  }
+  const extra = d.habits.list ? Math.max(habits.length, d.habits.total) - shown.length : 0;
+  const habitLines = Math.max(1, Math.ceil((shown.length + (extra > 0 ? 1 : 0)) / 2));
+
+  heading('Tasks', r.old ? oldNote(r) : taskCount(d), r.old ? C.muted : countColor(d));
+  const day = new DateFormatter();
+  day.dateFormat = 'EEE';
+  const tasks = [...d.tasks.list, ...d.next.map(t => ({ title: t.title, when: day.string(new Date(`${t.due}T12:00:00`)) }))];
+  const room = lines - habitLines, max = tasks.length > room ? room - 1 : room;
+  if (!tasks.length) { w.addSpacer(gap); text(w, 'Nothing due this week', 14, C.green); }
+  tasks.slice(0, max).forEach(t => {
+    w.addSpacer(gap);
+    const h = row(w);
+    line(h, t.overdue ? 'exclamationmark.circle.fill' : 'circle', t.overdue ? C.late : C.muted, t.title, C.text);
+    h.addSpacer();
+    if (t.when) {   // its own width, so a long title can't squeeze it
+      h.addSpacer(6);
+      const when = row(h);
+      when.size = new Size(30, 17);
+      when.addSpacer();
+      text(when, t.when, 12, C.muted);
+    }
+  });
+  if (tasks.length > max) { w.addSpacer(gap); text(w, `+${tasks.length - max} more`, 12, C.muted); }
+  w.addSpacer();
+
+  heading('Habits', `${d.habits.done} of ${d.habits.total}`);
+  if (!d.habits.list) { w.addSpacer(gap); bar(w, inner, d.habits.done / d.habits.total); return; }
+  const cells = extra > 0 ? [...shown, { more: extra }] : shown;
+  for (let i = 0; i < cells.length; i += 2) {
+    w.addSpacer(gap);
+    const h = row(w);
+    [cells[i], cells[i + 1]].forEach((c, k) => {
+      if (k) h.addSpacer(12);
+      const cell = row(h);
+      cell.size = new Size((inner - 12) / 2, 17);
+      if (c && c.more) text(cell, `+${c.more} more`, 12, C.muted);
+      else if (c) line(cell, c.done ? 'checkmark.circle.fill' : 'circle', c.done ? C.accent : C.muted, c.name, c.done ? C.muted : C.text);
+      cell.addSpacer();
+    });
+  }
+}
+
 function build(r, family) {
   const w = new ListWidget();
   w.backgroundColor = C.bg;
@@ -197,6 +292,7 @@ function build(r, family) {
     w.addSpacer();
     if (!saved.link) w.url = URLScheme.forRunningScript();
   } else if (family === 'small') drawSmall(w, r);
+  else if (family === 'large') drawLarge(w, r);
   else drawMedium(w, r);
   return w;
 }
@@ -225,6 +321,7 @@ async function menu() {
   a.message = r.problem || (r.old ? 'Connected, but it could not refresh just now.' : 'Connected. Add a Scriptable widget to your Home Screen, then hold it, tap Edit Widget and choose this script.');
   a.addAction('Preview small');
   a.addAction('Preview medium');
+  a.addAction('Preview large');
   a.addAction('Use the link I just copied');
   a.addAction(saved.webapp ? 'Tap opens: Home Screen app (change)' : 'Tap opens: Safari (change)');
   a.addDestructiveAction('Disconnect');
@@ -232,13 +329,14 @@ async function menu() {
   const pick = await a.presentSheet();
   if (pick === 0) await build(r, 'small').presentSmall();
   if (pick === 1) await build(r, 'medium').presentMedium();
-  if (pick === 2 && await connect()) await menu();
-  if (pick === 3) {
+  if (pick === 2) await build(r, 'large').presentLarge();
+  if (pick === 3 && await connect()) await menu();
+  if (pick === 4) {
     save({ webapp: !saved.webapp });
     await say(saved.webapp ? 'Taps open the Home Screen app' : 'Taps open Safari',
       saved.webapp ? 'This needs a newer iOS version. If tapping the widget does nothing, change it back here.' : 'You may need to sign in to Pomegranate once in Safari.');
   }
-  if (pick === 4) { saved = {}; save({}); }
+  if (pick === 5) { saved = {}; save({}); }
 }
 
 if (config.runsInWidget) Script.setWidget(build(await load(), config.widgetFamily));
