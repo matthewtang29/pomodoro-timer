@@ -290,7 +290,7 @@
         s1.habits.list.filter(h => /^(Secret habit|Other)$/.test(h.name)).map(h => h.name + h.done).join() === 'Secret habittrue,Otherfalse', s1.habits.list);
       check('sleep not logged is null, then its length in minutes', empty.sleep === null && s1.sleep === 450, [empty.sleep, s1.sleep]);
       check('no journal text, sleep times or quality', !/private|23:15|06:45|quality/.test(sent().json));
-      check('only these fields', Object.keys(s1).sort().join() === 'day,focus,goal,habits,sleep,tasks,v', Object.keys(s1));
+      check('only these fields', Object.keys(s1).sort().join() === 'day,focus,goal,habits,sleep,tasks,undated,v' && s1.undated.some(t => t.title === 'W undated') && s1.undated.every(t => Object.keys(t).join() === 'id,title'), Object.keys(s1));
       const big = g(`(() => { const keep = [tasks.items, habits.items];
         tasks.items = Array.from({ length: 60 }, () => newTask({ title: '"'.repeat(120), due: todayKey() }));
         habits.items = Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['b' + i, { id: 'b' + i, name: '"'.repeat(60), created: i, order: i, checks: {} }]));

@@ -5,7 +5,7 @@
 // That one doc can be read without signing in by whoever knows its address, which ends in the
 // key: 40 random characters. The key is in users/{uid}/widget/link, which only the owner can read.
 // The summary holds today's focus and goal, how long last night's sleep was, each habit's name and
-// whether it's done today, and the titles and dates of the next open tasks that have a date.
+// whether it's done today, and the titles and dates of open tasks: the dated ones first, then the rest.
 // Never journal text, day ratings, bed or wake times, notes or budget.
 //
 // The device that made a change publishes it (sync.js calls publish() when it sends changes).
@@ -31,14 +31,15 @@ const PhoneWidget = (() => {
     const day = todayKey();
     const habits = [{ name: 'Journal', done: journaledOn(day) },   // always first on the Habits tab
       ...habitList().map(h => ({ id: h.id, name: h.name.slice(0, 60), done: h.checks[day] === 1 }))];
-    const night = sleepEntry(day);
+    const night = sleepEntry(day), open = sortTasksBy(tasks.items.filter(t => !t.done), 'due');
+    const dated = open.filter(t => t.due).slice(0, MAX_TASKS), title = t => t.title.slice(0, 120);
     return {
       v: 1, day,
       focus: Math.round(peekDay(day).focus / 60), goal: focusGoalMin,
       sleep: night ? sleepMinutes(night) || null : null,   // minutes, null = not logged
       habits: { done: habits.filter(h => h.done).length, total: habits.length, list: habits.slice(0, MAX_HABITS) },
-      tasks: sortTasksBy(tasks.items.filter(t => !t.done && t.due), 'due')
-        .slice(0, MAX_TASKS).map(t => ({ id: t.id, title: t.title.slice(0, 120), due: t.due })),
+      tasks: dated.map(t => ({ id: t.id, title: title(t), due: t.due })),
+      undated: open.filter(t => !t.due).slice(0, MAX_TASKS - dated.length).map(t => ({ id: t.id, title: title(t) })),
     };
   }
   const body = () => ({ json: JSON.stringify(summary()), u: Date.now() });
@@ -164,10 +165,10 @@ const PhoneWidget = (() => {
       r.append(el('span', null, label), code, copyButton(name, value, code));
       wrap.append(r);
     };
-    row('1. Script', 'Widget script', 'In Scriptable, tap + and paste it', script);
+    row('1. Script', 'Widget script', `Version ${(script.match(/VERSION = '([^']+)'/) || [])[1]}. In Scriptable, tap + and paste it`, script);
     row('2. Link', 'Widget link', url, url);
-    note('Then run the script once in Scriptable: it takes the link you copied. Last, add a Scriptable widget to your Home Screen, choose the script and set When Interacting to Run Script. ' +
-      'Anyone with this link can see these numbers, last night\'s hours of sleep, your habit names and which are done today, and the titles and dates of your upcoming tasks, and can tick those tasks and habits. Reset makes a new link and the old one stops working.');
+    note('Then run the script once in Scriptable: it takes the link you copied, and from then on it updates itself. Last, add a Scriptable widget to your Home Screen, choose the script and set When Interacting to Run Script. ' +
+      'Anyone with this link can see these numbers, last night\'s hours of sleep, your habit names and which are done today, and the titles and dates of your next 40 open tasks, and can tick those tasks and habits. Reset makes a new link and the old one stops working.');
     const r = el('div', 'sync-row');
     r.append(
       btn('Reset link', () => { if (confirm('Make a new widget link? The old one stops working, so you\'ll need to copy the new one into Scriptable.')) turn(true); }),

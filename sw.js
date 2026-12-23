@@ -65,6 +65,8 @@ self.addEventListener('fetch', e => {
       }
       return res;
     });
+    // the widget script is for copying to the phone, where an old one would stay: newest first
+    if (cached && url.pathname.endsWith('/widget/pomegranate-widget.js')) return { cached: await fresh.catch(() => null) || cached, fresh };
     return { cached, fresh };
   })();
 

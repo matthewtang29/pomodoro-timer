@@ -30,6 +30,7 @@
   const src = await (await fetch('pomegranate-widget.js', { cache: 'no-store' })).text();
   const AsyncFunction = (async () => {}).constructor;
   const LINK = 'https://firestore.googleapis.com/v1/projects/sample/databases/(default)/documents/users/sample/widget/' + 'a'.repeat(40);
+  const ME = '/private/var/mobile/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/Pomegranate.js';
   let pass = 0, fail = 0;
   const check = (name, ok, info) => {
     if (ok) { pass++; return; }
@@ -59,16 +60,17 @@
   class ListWidget extends Stack { constructor() { super(); this.dir = 'column'; } }
 
   // Runs the script once. file: what is saved on the phone; reply: { status, body } or an Error; picks: menu taps
-  async function run({ family = 'small', file = { link: LINK }, reply, inApp = false, clip = '', picks = [], width = 393, tall = 852, tap = null, post = 200 }) {
-    const box = { widget: null, file: file && JSON.stringify(file), asked: [], posts: [], alerts: [], done: false };
+  async function run({ family = 'small', file = { link: LINK }, reply, inApp = false, clip = '', picks = [], width = 393, tall = 852, tap = null, post = 200, site = null, mine = src }) {
+    const box = { widget: null, file: file && JSON.stringify(file), asked: [], posts: [], site: 0, mine, alerts: [], done: false };
     const fm = {
       joinPath: (a, b) => a + '/' + b, libraryDirectory: () => '/lib',
-      readString: () => { if (!box.file) throw new Error('no file'); return box.file; }, writeString: (p, s) => { box.file = s; },
+      readString: p => { if (p === ME) return box.mine; if (!box.file) throw new Error('no file'); return box.file; }, writeString: (p, s) => { if (p === ME) box.mine = s; else box.file = s; },
     };
     class Request {
       constructor(url) { this.url = url; }
       async loadString() {
         if (this.method === 'PATCH') { box.posts.push([this.url, JSON.parse(JSON.parse(this.body).fields.json.stringValue)]); if (post instanceof Error) throw post; this.response = { statusCode: post }; return '{}'; }
+        if (this.url.startsWith('https://matthewtang29.github.io/')) { box.site++; if (!site) throw new Error('offline'); this.response = { statusCode: site.status || 200 }; return site.body; }
         box.asked.push(this.url); if (reply instanceof Error) throw reply; this.response = { statusCode: reply.status }; return reply.body; }
     }
     class Alert {
@@ -81,7 +83,7 @@
     ListWidget.prototype.presentLarge = async function () { box.shown = ['large', this]; };
     ListWidget.prototype.presentMedium = async function () { box.shown = ['medium', this]; };
     const env = {
-      FileManager: { local: () => fm }, Request, Color, Font, Size, ListWidget, Alert, DateFormatter,
+      module: { filename: ME }, FileManager: { local: () => fm, iCloud: () => fm }, Request, Color, Font, Size, ListWidget, Alert, DateFormatter,
       SFSymbol: { named: name => ({ image: name }) }, Device: { screenSize: () => new Size(width, tall) },
       Pasteboard: { paste: () => clip }, URLScheme: { forRunningScript: () => 'scriptable:///run/Pomegranate' },
       config: { runsInWidget: !inApp, widgetFamily: family }, console: { log() {} }, args: { widgetAction: tap && { id: tap } },
@@ -245,6 +247,26 @@
   check('not connected: asks nothing, tap runs the script', got['Not connected yetsmall'].asked.length === 0 && /^scriptable:/.test(got['Not connected yetsmall'].widget.url));
   check('good data is kept for later', a.saved.last.data.focus === 45);
   check('a server error keeps the last copy', /As of/.test(words((await run({ reply: { status: 500, body: '' }, file: { link: LINK, last: { at: Date.now(), data: usual } } })).widget).join('|')));
+
+  // ---------------------------------------------------------------- tasks with no date, and updating itself
+  const few = more({ ...data([task('Read chapter 7'), { id: 'W1', title: 'Calculus quiz review', due: key(1) }], [2, 5], [30, 120]), undated: ['Fix bike', 'Back up laptop', 'Clean desk', 'Sort photos'].map((title, i) => ({ id: 'U' + i, title })) }, 390, HABITS.slice(0, 5));
+  const f = await run({ reply: ok(few) }), fr = document.createElement('div'); fr.className = 'shots';
+  { const h = document.createElement('h2'); h.textContent = 'Few dated tasks: undated ones fill the rest'; out.append(h, fr); }
+  for (const family of ['small', 'medium', 'large']) shot(fr, (await run({ reply: ok(few), family })).widget, family, false, 'Few dated tasks');
+  check('undated tasks fill the rows after dated ones, with no date', words(f.widget).join('|') === `Upcoming|+1 more|Read chapter 7|Calculus quiz review|${wd(1)}|Fix bike|Back up laptop|Clean desk`, words(f.widget));
+  const newer = src.replace(/VERSION = '[^']+'/, "VERSION = 'Newer'"), head = '// Variables used by Scriptable.\n// icon-color: green;\n';
+  let up2 = await run({ reply: ok(usual), mine: head + src, site: { body: newer } });
+  check('the widget updates its own script, keeping Scriptable\'s lines above it', up2.mine.startsWith(head + '// Pomegranate:') && up2.mine.includes("VERSION = 'Newer'") && up2.widget, up2.mine.slice(0, 90));
+  up2 = await run({ reply: ok(usual), mine: up2.mine, file: up2.saved, site: { body: newer } });
+  check('and asks again only after an hour', up2.site === 0);
+  up2 = await run({ reply: ok(usual), mine: head + src, site: { body: src } });
+  check('already newest: left alone', up2.site === 1 && up2.mine === head + src);
+  for (const [why, site] of [['a cut-off file', { body: newer.slice(0, 9000) }], ['an error page', { status: 404, body: '<html>' }], ['broken code', { body: newer.replace('const pad2', 'const const pad2') }], ['no internet', null]]) {
+    up2 = await run({ reply: ok(usual), mine: head + src, site });
+    check(`never replaced by ${why}, and still draws`, up2.mine === head + src && up2.widget && up2.done);
+  }
+  up2 = await run({ inApp: true, reply: ok(usual), mine: src, site: { body: newer } });
+  check('run by hand: updates and says so', up2.mine.includes("'Newer'") && /^Updated/.test(up2.alerts[0].title) && up2.saved.link === LINK);
 
   // ---------------------------------------------------------------- ticking on the widget
   const acts = n => [...(n.action ? [n.action] : []), ...(n.kids || []).flatMap(acts)];

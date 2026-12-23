@@ -3,8 +3,10 @@
 // tap anywhere else to open Pomegranate.
 // Runs in the free Scriptable app. Copy it from Pomegranate (Settings → Sync → iPhone widget),
 // paste it into a new script, copy your widget link there too, then run this once to connect.
+// After that it keeps itself up to date from the app's own site.
 // The link is private and is kept only on this phone, inside Scriptable. Never write it in here.
 
+const VERSION = 'Dec 23';   // change it with every change here: the app and this script's menu both show it
 const APP_URL = 'https://matthewtang29.github.io/pomodoro-timer/';
 const LINK_RE = /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[a-z0-9-]+\/databases\/\(default\)\/documents\/users\/[A-Za-z0-9]{1,128}\/widget\/[A-Za-z0-9]{40}$/;
 const REFRESH_MIN = 15;   // the soonest iOS may refresh it; iOS picks the moment
@@ -65,9 +67,9 @@ function forToday(s) {
   const today = dayKey(new Date()), newDay = s.day < today;
   const tapOf = (k, id) => (id ? taps().find(t => t.k === k && t.id === id && (k === 't' || t.day === today)) : undefined);
   const fresh = t => !!t && Date.now() - t.at < UNDO_MIN * 60000;
-  const tasks = s.tasks.map(t => {
+  const tasks = [...s.tasks, ...(s.undated || [])].map(t => {
     const tap = tapOf('t', t.id), done = !!tap && tap.on;
-    return { id: t.id, title: t.title, due: t.due, done, overdue: !done && t.due < today, gone: done && !fresh(tap) };
+    return { id: t.id, title: t.title, due: t.due || '', done, overdue: !done && !!t.due && t.due < today, gone: done && !fresh(tap) };
   }).filter(t => !t.gone);
   let { done, total } = s.habits;
   if (newDay) done = 0;
@@ -77,7 +79,7 @@ function forToday(s) {
     return { id: h.id, name: String(h.name), done: is, fresh: fresh(tap) };
   }) : undefined;
   return {
-    tasks, open: tasks.filter(t => !t.done && t.due <= today).length, overdue: tasks.filter(t => t.overdue).length,
+    tasks, open: tasks.filter(t => !t.done && t.due && t.due <= today).length, overdue: tasks.filter(t => t.overdue).length,
     habits: { done, total, list: names },
     sleep: s.sleep === undefined ? undefined : newDay ? null : s.sleep,   // minutes, null = not logged
     focus: { min: newDay ? 0 : s.focus, goal: s.goal },
@@ -171,7 +173,7 @@ function taskRow(box, t, size, height) {
   w.addSpacer();
   text(w, when, 11, C.muted);
 }
-// '' by today, the weekday within a week, then the date
+// '' by today or with no date, the weekday within a week, then the date
 function whenOf(due) {
   const now = new Date(), d = new Date(`${due}T12:00:00`), f = new DateFormatter();
   if (due <= dayKey(now)) return '';
@@ -337,6 +339,26 @@ function build(r, family) {
   return w;
 }
 
+// ---------------------------------------------------------------- keeping itself up to date
+// Replaces this script's own text with the app's newest one, so it only has to be pasted once.
+// Only from the app's site, only if it's whole and reads as JavaScript. → true if it changed
+async function update(everyMin) {
+  if (saved.checked && Date.now() - saved.checked < everyMin * 60000) return false;
+  try {
+    const req = new Request(`${APP_URL}widget/pomegranate-widget.js?now=${Date.now()}`);
+    req.timeoutInterval = 10;
+    const next = (await req.loadString()).replace(/\r\n/g, '\n').trim();
+    if (req.response.statusCode !== 200 || !next.startsWith('// Pomegranate:') || !next.endsWith('Script.complete();')) return false;
+    new (Object.getPrototypeOf(async function () {}).constructor)(next);   // throws if it isn't valid
+    const path = module.filename, files = /Mobile Documents|iCloud/.test(path) ? FileManager.iCloud() : fm;
+    const now = files.readString(path), start = now.indexOf('// Pomegranate:');
+    save({ checked: Date.now() });
+    if (start < 0 || now.replace(/\r\n/g, '\n').slice(start).trim() === next) return false;
+    files.writeString(path, now.slice(0, start) + next + '\n');   // what Scriptable keeps above it (icon, color) stays
+    return true;
+  } catch (e) { console.log(String(e)); return false; }
+}
+
 // ---------------------------------------------------------------- run inside Scriptable
 async function say(title, message) {
   const a = new Alert();
@@ -354,10 +376,11 @@ async function connect() {
   return true;
 }
 async function menu() {
+  if (await update(0)) return say('Updated to the newest version', 'Run this script once more. Your link is still saved.');
   if (!saved.link && !await connect()) return;
   const r = await load();
   const a = new Alert();
-  a.title = 'Pomegranate widget';
+  a.title = `Pomegranate widget (${VERSION})`;
   a.message = r.problem || (r.old ? 'Connected, but it could not refresh just now.' : 'Connected. Add a Scriptable widget to your Home Screen, then hold it, tap Edit Widget, choose this script and set When Interacting to Run Script.' +
     (typeof new ListWidget().addButton === 'function' ? '' : ' To tick things on the widget, update Scriptable to 1.8 or later.'));
   a.addAction('Preview small');
@@ -386,6 +409,8 @@ if (action && saved.last) {
   addTap(action);
   Script.setWidget(build({ data: forToday(saved.last.data), at: saved.last.at, old: false }, config.widgetFamily));
   await sendTaps();
-} else if (config.runsInWidget) Script.setWidget(build(await load(), config.widgetFamily));
-else await menu();
+} else if (config.runsInWidget) {
+  Script.setWidget(build(await load(), config.widgetFamily));
+  await update(60);   // shows from the next refresh
+} else await menu();
 Script.complete();
