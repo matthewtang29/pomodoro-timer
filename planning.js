@@ -310,7 +310,6 @@ function pnShares(items, info) {
   return { planned, of: info.total > 0 ? 'budget' : 'plan', rows };
 }
 const pnPct = share => (share > 0 && share < .01 ? '<1%' : Math.round(share * 100) + '%');
-const PN_SHADES = 4;   // --pn-s1 to --pn-s4 in style.css: a line and its part of the top bar share one
 
 function pnBudget(body) {
   const info = pnTermInfo();
@@ -327,16 +326,15 @@ function pnBudget(body) {
 
   const table = el('div', 'pn-budget');
   const cells = new Map();
-  lines.forEach((it, n) => {
+  lines.forEach(it => {
     const row = el('div', 'pn-line');
-    const shade = `var(--pn-s${n % PN_SHADES + 1})`;
     const every = pnEverySelect(it.every, `How often: ${it.name}`);
     every.addEventListener('change', () => { pnSet(it.id, 'every', every.value); paint(); });
     const tot = el('span', 'pn-ltotal');
     const pct = el('span', 'pn-pct'); pct.setAttribute('aria-hidden', 'true');   // the line's label says it
     const bar = el('div', 'pn-share'); bar.setAttribute('role', 'img');
-    const fill = el('i'); fill.style.background = shade; bar.append(fill);
-    const part = el('i'); part.style.background = shade; meter.append(part);
+    const fill = el('i'); bar.append(fill);
+    const part = el('i'); meter.append(part);
     cells.set(it.id, { tot, pct, bar, fill, part });
     row.append(
       pnText(it.name, 'Category', v => { pnSet(it.id, 'name', v); paint(); }, { required: true, cls: 'pn-name' }),
