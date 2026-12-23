@@ -4,8 +4,9 @@
 // while the widget is on, each sync also saves a small summary to users/{uid}/widget/{key}.
 // That one doc can be read without signing in by whoever knows its address, which ends in the
 // key: 40 random characters. The key is in users/{uid}/widget/link, which only the owner can read.
-// The summary holds today's focus and goal, how many habits are done, and the titles and dates of
-// open tasks due within a week. Never journal text, habit names or notes.
+// The summary holds today's focus and goal, how long last night's sleep was, each habit's name and
+// whether it's done today, and the titles and dates of open tasks due within a week.
+// Never journal text, day ratings, bed or wake times, notes or budget.
 //
 // The device that made a change publishes it (sync.js calls publish() when it sends changes).
 // Dates are kept rather than "overdue", so the widget is still right after midnight.
@@ -13,7 +14,7 @@
 const PhoneWidget = (() => {
   'use strict';
   const SCRIPT = 'widget/pomegranate-widget.js';
-  const DAYS_AHEAD = 7, MAX_TASKS = 40;
+  const DAYS_AHEAD = 7, MAX_TASKS = 40, MAX_HABITS = 30;   // the rules allow 20000 characters in all
 
   let user = null, db = null, stopLink = null;
   let ready = false;       // everything downloaded: before that this device's copy may be behind
@@ -25,14 +26,14 @@ const PhoneWidget = (() => {
   // ---------------------------------------------------------------- the summary
   function summary() {
     const day = todayKey(), last = shiftKey(day, DAYS_AHEAD);
-    const list = habitList();
+    const habits = [{ name: 'Journal', done: journaledOn(day) },   // always first on the Habits tab
+      ...habitList().map(h => ({ name: h.name.slice(0, 60), done: h.checks[day] === 1 }))];
+    const night = sleepEntry(day);
     return {
       v: 1, day,
       focus: Math.round(peekDay(day).focus / 60), goal: focusGoalMin,
-      habits: {   // + 1: the Journal row, always first on the Habits tab
-        done: list.filter(h => h.checks[day] === 1).length + (journaledOn(day) ? 1 : 0),
-        total: list.length + 1,
-      },
+      sleep: night ? sleepMinutes(night) || null : null,   // minutes, null = not logged
+      habits: { done: habits.filter(h => h.done).length, total: habits.length, list: habits.slice(0, MAX_HABITS) },
       tasks: sortTasksBy(tasks.items.filter(t => !t.done && t.due && t.due <= last), 'due')
         .slice(0, MAX_TASKS).map(t => ({ title: t.title.slice(0, 120), due: t.due })),
     };
@@ -92,7 +93,7 @@ const PhoneWidget = (() => {
     const note = t => wrap.append(el('p', 'sync-note', t));
     const btn = (label, fn) => { const b = el('button', 'small', label); b.type = 'button'; b.disabled = busy; b.addEventListener('click', fn); return b; };
     wrap.append(el('summary', null, 'iPhone widget'));
-    note('Today\'s tasks, habits and focus on your Home Screen, through the free Scriptable app. It updates about every 15 minutes.');
+    note('Today\'s tasks, habits, focus and sleep on your Home Screen, through the free Scriptable app. It updates about every 15 minutes.');
     if (problem) { note(problem); return wrap; }
     if (key === undefined || !ready || (key && !script)) { note('Loading…'); return wrap; }
     if (!key) { wrap.append(btn('Make my widget link', () => turn(true))); return wrap; }
@@ -105,7 +106,7 @@ const PhoneWidget = (() => {
     row('1. Script', 'Widget script', 'In Scriptable, tap + and paste it', script);
     row('2. Link', 'Widget link', url, url);
     note('Then run the script once in Scriptable: it takes the link you copied. Last, add a Scriptable widget to your Home Screen and choose the script. ' +
-      'Anyone with this link can see these numbers and the titles of tasks due within a week. Reset makes a new link and the old one stops working.');
+      'Anyone with this link can see these numbers, last night\'s hours of sleep, your habit names and which are done today, and the titles of tasks due within a week. Reset makes a new link and the old one stops working.');
     const r = el('div', 'sync-row');
     r.append(
       btn('Reset link', () => { if (confirm('Make a new widget link? The old one stops working, so you\'ll need to copy the new one into Scriptable.')) turn(true); }),

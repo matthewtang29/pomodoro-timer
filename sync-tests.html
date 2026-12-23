@@ -268,13 +268,23 @@
       g(`tasks.items.push(newTask({ title: 'W late', due: shiftKey(todayKey(), -2) }), newTask({ title: 'W soon', due: shiftKey(todayKey(), 7) }), newTask({ title: 'W far', due: shiftKey(todayKey(), 8) }), newTask({ title: 'W undated' })); saveTasks();
         { const h = addHabit('Secret habit'); cycleCheck(h.id, todayKey()); addHabit('Other'); }
         journal.entries[todayKey()] = { rating: null, text: 'private words', updated: Date.now() }; saveJournal();
+        sleepLog.entries[todayKey()] = { bed: '23:15', wake: '06:45', quality: 2 }; saveSleep();
         getDay(todayKey()).focus = 1500; saveStore(true)`);
       await wait(3000);
       const s1 = sum();
       check('a change here is published with the sync', s1.day === today && s1.tasks.map(t => t.title).join() === 'W late,W soon', s1.tasks);
       check('habits done today, Journal included', s1.habits.done === empty.habits.done + 2 && s1.habits.total === empty.habits.total + 2, s1.habits);
       check('focus minutes and goal', s1.focus === empty.focus + 25 && s1.goal === g('focusGoalMin'), s1);
-      check('no journal text or habit names', !/private|Secret/.test(sent().json));
+      check('each habit by name, Journal first, with today\'s tick', JSON.stringify(s1.habits.list[0]) === '{"name":"Journal","done":true}' &&
+        s1.habits.list.filter(h => /^(Secret habit|Other)$/.test(h.name)).map(h => h.name + h.done).join() === 'Secret habittrue,Otherfalse', s1.habits.list);
+      check('sleep not logged is null, then its length in minutes', empty.sleep === null && s1.sleep === 450, [empty.sleep, s1.sleep]);
+      check('no journal text, sleep times or quality', !/private|23:15|06:45|quality/.test(sent().json));
+      check('only these fields', Object.keys(s1).sort().join() === 'day,focus,goal,habits,sleep,tasks,v', Object.keys(s1));
+      const big = g(`(() => { const keep = [tasks.items, habits.items];
+        tasks.items = Array.from({ length: 60 }, () => newTask({ title: '"'.repeat(120), due: todayKey() }));
+        habits.items = Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['b' + i, { id: 'b' + i, name: '"'.repeat(60), created: i, order: i, checks: {} }]));
+        try { const s = PhoneWidget.summary(); return [JSON.stringify(s).length, s.habits.total, s.habits.list.length]; } finally { [tasks.items, habits.items] = keep; } })()`);
+      check('many long tasks and habits stay under the rules\' 20000 characters', big[0] <= 20000 && big[1] === 61 && big[2] === 30, big);
       g(`setTaskDone(tasks.items.find(t => t.title === 'W late').id, true)`);
       await wait(3000);
       check('a finished task leaves the widget', sum().tasks.map(t => t.title).join() === 'W soon', sum().tasks);
@@ -284,7 +294,7 @@
       press(/Turn off/); await wait(300);
       check('Turn off removes both', docs().length === 0, docs());
       g(`tasks.items = tasks.items.filter(t => !t.title.startsWith('W ')); saveTasks(); habitList().filter(h => ['Secret habit', 'Other'].includes(h.name)).forEach(h => delete habits.items[h.id]); saveHabits();
-        delete journal.entries[todayKey()]; saveJournal(); delete store.days[todayKey()]; saveStore(true)`);
+        delete journal.entries[todayKey()]; saveJournal(); delete sleepLog.entries[todayKey()]; saveSleep(); delete store.days[todayKey()]; saveStore(true)`);
       await wait(3000);
       check('…and later changes do not bring it back', docs().length === 0, docs());
       box().open = false;

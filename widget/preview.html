@@ -57,7 +57,7 @@
   class ListWidget extends Stack { constructor() { super(); this.dir = 'column'; } }
 
   // Runs the script once. file: what is saved on the phone; reply: { status, body } or an Error; picks: menu taps
-  async function run({ family = 'small', file = { link: LINK }, reply, inApp = false, clip = '', picks = [], width = 393 }) {
+  async function run({ family = 'small', file = { link: LINK }, reply, inApp = false, clip = '', picks = [], width = 393, tall = 852 }) {
     const box = { widget: null, file: file && JSON.stringify(file), asked: [], alerts: [], done: false };
     const fm = {
       joinPath: (a, b) => a + '/' + b, libraryDirectory: () => '/lib',
@@ -72,12 +72,13 @@
       addAction(s) { this.actions.push(s); } addDestructiveAction(s) { this.actions.push(s); } addCancelAction() {}
       async presentAlert() { return 0; } async presentSheet() { return picks.length ? picks.shift() : -1; }
     }
-    class DateFormatter { string(d) { return (this.dateFormat.startsWith('EEE') ? d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' : '') + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } }
+    class DateFormatter { string(d) { if (this.dateFormat === 'EEE') return d.toLocaleDateString('en-US', { weekday: 'short' }); return (this.dateFormat.startsWith('EEE') ? d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' : '') + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } }
     ListWidget.prototype.presentSmall = async function () { box.shown = ['small', this]; };
+    ListWidget.prototype.presentLarge = async function () { box.shown = ['large', this]; };
     ListWidget.prototype.presentMedium = async function () { box.shown = ['medium', this]; };
     const env = {
       FileManager: { local: () => fm }, Request, Color, Font, Size, ListWidget, Alert, DateFormatter,
-      SFSymbol: { named: name => ({ image: name }) }, Device: { screenSize: () => new Size(width, 852) },
+      SFSymbol: { named: name => ({ image: name }) }, Device: { screenSize: () => new Size(width, tall) },
       Pasteboard: { paste: () => clip }, URLScheme: { forRunningScript: () => 'scriptable:///run/Pomegranate' },
       config: { runsInWidget: !inApp, widgetFamily: family }, console: { log() {} },
       Script: { setWidget: w => { box.widget = w; }, complete: () => { box.done = true; } },
@@ -100,7 +101,9 @@
     } else if ('image' in node) {
       const c = col(node.tintColor), n = node.imageSize.width;
       e.style.flex = `0 0 ${n}px`; e.style.height = n + 'px';
-      e.innerHTML = node.image === 'circle'
+      e.innerHTML = node.image === 'checkmark.circle.fill'
+        ? `<svg viewBox="0 0 20 20" style="display:block"><circle cx="10" cy="10" r="9.4" fill="${c}"/><path d="M5.8 10.4l2.9 2.9 5.6-6" fill="none" stroke="${dark ? '#1e211f' : '#fff'}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        : node.image === 'circle'
         ? `<svg viewBox="0 0 20 20" style="display:block"><circle cx="10" cy="10" r="8.6" fill="none" stroke="${c}" stroke-width="1.6"/></svg>`
         : `<svg viewBox="0 0 20 20" style="display:block"><circle cx="10" cy="10" r="9.4" fill="${c}"/><path d="M10 5v6" stroke="${dark ? '#1e211f' : '#fff'}" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="14.4" r="1.2" fill="${dark ? '#1e211f' : '#fff'}"/></svg>`;
     } else {
@@ -117,9 +120,9 @@
     }
     return e;
   }
-  const SIZES = { small: [158, 158], medium: [338, 158] };
-  function shot(row, widget, family, dark, name) {
-    const e = draw(widget, dark), [w, h] = SIZES[family];
+  const SIZES = { small: [158, 158], medium: [338, 158], large: [338, 354] };
+  function shot(row, widget, family, dark, name, size = SIZES[family]) {
+    const e = draw(widget, dark), [w, h] = size;
     e.className = 'w'; e.style.width = w + 'px'; e.style.height = h + 'px'; e.style.flex = 'none';
     row.append(e);
     const box = e.getBoundingClientRect(), pad = widget.pad[2];
@@ -128,6 +131,8 @@
       const cut = [...e.querySelectorAll('.t')].filter(t => t.scrollWidth > t.clientWidth + 1 && /^(\d|of |\+| \/)/.test(t.textContent)).map(t => t.textContent);
       check(`${name} ${family}: numbers not cut`, !cut.length, cut);
     }
+    const days = [...e.querySelectorAll('.t')].filter(t => /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/.test(t.textContent) && t.scrollWidth > t.clientWidth + 1);
+    check(`${name} ${family}: weekdays not cut`, !days.length);
     check(`${name} ${family}: fits`, low <= box.bottom - pad + 1, { low: low - box.top, room: h - pad });
   }
   const words = n => ('text' in n ? [n.text] : (n.kids || []).flatMap(words));
@@ -136,8 +141,13 @@
   const key = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const task = (title, overdue = false) => ({ title, due: key(overdue ? -1 : 0) });
   const data = (list, habits, focus, day = key(0)) => ({ v: 1, day, tasks: list, habits: { done: habits[0], total: habits[1] }, focus: focus[0], goal: focus[1] });
+  // what the large widget adds: sleep in minutes (null = not logged) and habits by name, the first `done` of them ticked
+  const more = (s, sleep, names) => ({ ...s, sleep, habits: { ...s.habits, list: names.map((name, i) => ({ name, done: i < s.habits.done })) } });
+  const HABITS = ['Journal', 'Gym', 'Read 20 minutes', 'No phone in bed', 'Stretch', 'Drink water', 'Practise guitar', 'Vitamins', 'Plan tomorrow', 'Walk', 'Tidy desk'];
+  const week = [['Calculus quiz review', 1], ['Pay residence deposit', 2], ['Physics problem set 6', 4], ['Call home', 6]].map(([title, n]) => ({ title, due: key(n) }));
   const ok = body => ({ status: 200, body: JSON.stringify({ name: 'x', fields: { json: { stringValue: JSON.stringify(body) }, u: { integerValue: '1' } } }) });
   const usual = data([task('Circuits lab report', true), task('Read chapter 7'), task('Email the co-op office about the form')], [3, 5], [45, 120]);
+  const usualL = more({ ...usual, tasks: [...usual.tasks.slice(0, 2), task('Email the co-op office about the work term form'), ...week] }, 390, HABITS.slice(0, 5));
   const busy = data([task('Physics problem set', true), task('Return library books', true), task('Calculus quiz review'), task('Laundry'), task('Book dentist'), task('Six'), task('Seven'), task('Eight'), task('Nine'), { title: 'Next week', due: key(5) }], [1, 8], [165, 150]);
   const hour = 3600e3;
   const cases = [
@@ -162,6 +172,36 @@
     }
   }
 
+  // the large widget, on its own data
+  const HUGE = 'A very long title that keeps going well past the edge of any phone there is';
+  const large = [
+    ['A usual day', { reply: ok(usualL) }],
+    ['A busy day (many tasks, 11 habits)', { reply: ok(more({ ...busy, habits: { done: 2, total: 11 }, tasks: [...busy.tasks, ...week] }, 505, HABITS)) }],
+    ['Long titles, sleep not logged', { reply: ok(more(data([task(HUGE, true), task(HUGE), { title: HUGE, due: key(3) }], [1, 3], [5, 120]), null, [HUGE, HUGE, HUGE])) }],
+    ['No tasks, no habits but Journal', { reply: ok(more(data([], [0, 1], [120, 120]), 420, ['Journal'])) }],
+    ['No internet: last numbers', { reply: new Error('offline'), file: { link: LINK, last: { at: Date.now() - 26 * hour, data: { ...usualL, day: key(-1) } } } }],
+    ['Numbers saved before the large widget', { reply: new Error('offline'), file: { link: LINK, last: { at: Date.now() - hour, data: usual } } }],
+    ['Not connected yet', { file: null, reply: ok(usual) }],
+  ];
+  const title = document.createElement('h2'); title.textContent = 'LARGE'; out.append(title);
+  for (const [name, opts] of large) {
+    const h = document.createElement('h2'); h.textContent = name;
+    const row = document.createElement('div'); row.className = 'shots';
+    out.append(h, row);
+    const r = await run({ ...opts, family: 'large' });
+    got[name + 'large'] = r;
+    check(`${name} large: finishes with a widget`, r.done && r.widget);
+    shot(row, r.widget, 'large', false, name); shot(row, r.widget, 'large', true, name);
+  }
+  {   // every large size there is, by screen; the busy day must fit in each
+    const h = document.createElement('h2'); h.textContent = 'Other iPhone sizes, busy day';
+    const row = document.createElement('div'); row.className = 'shots'; out.append(h, row);
+    for (const [width, tall, size] of [[430, 932, [364, 382]], [414, 896, [360, 379]], [414, 736, [348, 357]], [375, 812, [329, 345]], [375, 667, [321, 324]], [320, 568, [292, 311]]]) {
+      const r = await run({ ...large[1][1], family: 'large', width, tall });
+      shot(row, r.widget, 'large', false, `A busy day ${width}x${tall}`, size);
+    }
+  }
+
   // ---------------------------------------------------------------- checks
   const say = key => words(got[key].widget).join('|');
   const a = got['A usual daysmall'];
@@ -181,17 +221,29 @@
   check('not connected: asks nothing, tap runs the script', got['Not connected yetsmall'].asked.length === 0 && /^scriptable:/.test(got['Not connected yetsmall'].widget.url));
   check('good data is kept for later', a.saved.last.data.focus === 45);
   check('a server error keeps the last copy', /As of/.test(words((await run({ reply: { status: 500, body: '' }, file: { link: LINK, last: { at: Date.now(), data: usual } } })).widget).join('|')));
+  const L1 = say('A usual daylarge'), L2 = say('A busy day (many tasks, 11 habits)large'), L3 = say('No internet: last numberslarge'), L4 = say('Numbers saved before the large widgetlarge');
+  check('large: sleep, focus, tasks, habits, in that order', /^Sleep\|6h 30m\| \/ 7h\|Focus today\|45m\| \/ 2h\|Tasks\|1 overdue\|Circuits.*\|Habits\|3 of 5\|Journal\|Gym/.test(L1), L1);
+  check('large: the week ahead has its weekday', new RegExp('Calculus quiz review\\|' + new Date(key(1) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' })).test(L1), L1);
+  check('large busy: says how many more tasks and habits', (L2.match(/\+\d+ more/g) || []).length === 2, L2);
+  check('large busy: habits still to do are shown before done ones', !/\|Gym\|/.test(L2) && /Stretch/.test(L2), L2);
+  check('large, a new day offline: sleep, focus and ticks start over', /Sleep\|Not logged\|Focus today\|0m/.test(L3) && /As of/.test(L3) && /Habits\|0 of 5/.test(L3), L3);
+  check('large, older numbers: no sleep bar or names, the count instead', !/Sleep/.test(L4) && /Habits\|3 of 5$/.test(L4), L4);
+  check('large: sleep not logged', /^Sleep\|Not logged/.test(say('Long titles, sleep not loggedlarge')));
+  check('large: nothing due', /Nothing due this week/.test(say('No tasks, no habits but Journallarge')));
+  for (const family of ['small', 'medium']) check(`${family}: the new numbers change nothing`, words((await run({ family, reply: ok(more(usual, 390, HABITS.slice(0, 5))) })).widget).join('|') === say('A usual day' + family));
   let r = await run({ inApp: true, file: null, clip: 'hello', reply: ok(usual) });
   check('connect: wrong clipboard is refused', !r.saved && r.asked.length === 0 && /Copy your widget link/.test(r.alerts[0].title));
   r = await run({ inApp: true, file: null, clip: LINK.replace('firestore.googleapis.com', 'evil.example'), reply: ok(usual) });
   check('connect: another site\'s link is refused', !r.saved && r.asked.length === 0);
   r = await run({ inApp: true, file: null, clip: LINK + '\n', reply: ok(usual), picks: [1] });
   check('connect: saves the link and previews', r.saved.link === LINK && r.shown[0] === 'medium' && /Connected\./.test(r.alerts[0].message), r.saved);
-  r = await run({ inApp: true, reply: ok(usual), picks: [3] });
+  r = await run({ inApp: true, reply: ok(usualL), picks: [2] });
+  check('the menu previews large', r.shown && r.shown[0] === 'large', r.alerts[0].actions);
+  r = await run({ inApp: true, reply: ok(usual), picks: [4] });
   check('taps can open the Home Screen app', r.saved.webapp === true);
   r = await run({ file: r.saved, reply: ok(usual) });
   check('and then use its address', r.widget.url === 'webapp://matthewtang29.github.io/pomodoro-timer/', r.widget.url);
-  r = await run({ inApp: true, reply: ok(usual), picks: [4] });
+  r = await run({ inApp: true, reply: ok(usual), picks: [5] });
   check('disconnect forgets the link and the numbers', JSON.stringify(r.saved) === '{}', r.saved);
   document.getElementById('summary').textContent = `${pass} passed, ${fail} failed · sample data`;
 })().catch(e => { document.getElementById('summary').textContent = 'ERROR ' + (e.stack || e); });
