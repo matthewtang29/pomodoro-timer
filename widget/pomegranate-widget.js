@@ -6,7 +6,7 @@
 // After that it keeps itself up to date from the app's own site.
 // The link is private and is kept only on this phone, inside Scriptable. Never write it in here.
 
-const VERSION = 'Dec 23';   // change it with every change here: the app and this script's menu both show it
+const VERSION = 'Dec 24';   // change it with every change here: the app and this script's menu both show it
 const APP_URL = 'https://matthewtang29.github.io/pomodoro-timer/';
 const LINK_RE = /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[a-z0-9-]+\/databases\/\(default\)\/documents\/users\/[A-Za-z0-9]{1,128}\/widget\/[A-Za-z0-9]{40}$/;
 const REFRESH_MIN = 15;   // the soonest iOS may refresh it; iOS picks the moment
@@ -21,8 +21,11 @@ function readSaved() {
   try { return JSON.parse(fm.readString(savePath)) || {}; } catch (e) { return {}; }
 }
 let saved = readSaved();
+// change: an object, or a function of what is saved now. Read again first: iOS can run this script
+// twice at once (a tap during a refresh), and the slower run must not undo the other one's ticks.
 function save(change) {
-  saved = { ...saved, ...change };
+  saved = readSaved();
+  saved = { ...saved, ...(typeof change === 'function' ? change(saved) : change) };
   fm.writeString(savePath, JSON.stringify(saved));
 }
 
@@ -40,23 +43,26 @@ function addTap(action) {   // 't:<id>:1', 'h:<id>:0'
   const [k, id, on] = String(action).split(':'), day = dayKey(new Date());
   if (!/^[th]$/.test(k) || !id) return;
   const n = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const rest = taps().filter(t => !(t.k === k && t.id === id && (k === 't' || t.day === day)));
-  save({ taps: [...rest, { n, k, id, on: on === '1', day, at: Date.now() }].slice(-60) });
+  const same = t => t.k === k && t.id === id && (k === 't' || t.day === day);
+  save(now => ({ taps: [...(now.taps || []).filter(t => !same(t)), { n, k, id, on: on === '1', day, at: Date.now() }].slice(-60) }));
 }
 // all of them each time (another phone may have replaced the doc), but not on every refresh
-async function sendTaps() {
-  if (!taps().some(t => !t.sent || Date.now() - t.sent > 10 * 60000)) return;
+async function sendTaps(tries = 3) {
+  saved = readSaved();
+  const waiting = taps().filter(t => !t.seen);
+  if (!tries || !waiting.some(t => !t.sent || Date.now() - t.sent > 10 * 60000)) return;
   try {
-    const req = new Request(saved.link + '-taps'), sending = taps().map(t => t.n);
+    const req = new Request(saved.link + '-taps'), sending = waiting.map(t => t.n);
     req.method = 'PATCH';
     req.timeoutInterval = 10;
     req.headers = { 'Content-Type': 'application/json' };
     req.body = JSON.stringify({ fields: {
-      json: { stringValue: JSON.stringify(taps().map(({ sent, ...t }) => t)) }, u: { integerValue: String(Date.now()) },
+      json: { stringValue: JSON.stringify(waiting.map(({ sent, ...t }) => t)) }, u: { integerValue: String(Date.now()) },
     } });
     await req.loadString();
     if (req.response.statusCode !== 200) throw new Error('ticks not sent: ' + req.response.statusCode);
-    save({ taps: taps().map(t => (sending.includes(t.n) ? { ...t, sent: Date.now() } : t)) });
+    save(now => ({ taps: (now.taps || []).map(t => (sending.includes(t.n) ? { ...t, sent: Date.now() } : t)) }));
+    await sendTaps(tries - 1);   // one more was ticked meanwhile: this send replaced the doc, so send them all
   } catch (e) { console.log(String(e)); }   // kept, and tried again at the next refresh
 }
 
@@ -86,6 +92,14 @@ function forToday(s) {
   };
 }
 
+// The app has this tick: keep drawing it until the summary shows it too, for 10 minutes at most
+function holds(t, s) {
+  if (Date.now() - t.seen > 10 * 60000) return false;
+  if (t.k === 't') return t.on === [...s.tasks, ...(s.undated || [])].some(x => x.id === t.id);
+  const h = s.day === t.day && Array.isArray(s.habits.list) && s.habits.list.find(x => x.id === t.id);
+  return !!h && h.done !== t.on;
+}
+
 // → { data, at, old } (old: couldn't refresh, so this is the last copy) or { problem }
 async function load() {
   if (!saved.link) return { problem: 'Open Scriptable and run this script to connect.' };
@@ -99,7 +113,12 @@ async function load() {
       const { fields } = JSON.parse(text), data = JSON.parse(fields.json.stringValue);   // see phonewidget.js summary()
       if (data.v !== 1) throw new Error('unknown version');
       const seen = fields.seen ? JSON.parse(fields.seen.stringValue) : [];
-      save({ last: { at: Date.now(), data }, taps: taps().filter(t => !seen.includes(t.n)) });
+      // saved by an old copy of the app (a tab left open somewhere): shorter, and nothing to tick
+      if (!data.undated && saved.last && saved.last.data.undated) return { data: forToday(saved.last.data), at: saved.last.at, old: true };
+      save(now => ({
+        last: { at: Date.now(), data },
+        taps: (now.taps || []).map(t => (seen.includes(t.n) && !t.seen ? { ...t, seen: Date.now() } : t)).filter(t => !t.seen || holds(t, data)),
+      }));
       await sendTaps();
       return { data: forToday(data), at: Date.now(), old: false };
     }
@@ -400,7 +419,7 @@ async function menu() {
     await say(opensApp() ? 'Taps open the Home Screen app' : 'Taps open Safari',
       opensApp() ? 'This needs a newer iOS version. If tapping the widget does nothing, change it back here.' : 'You may need to sign in to Pomegranate once in Safari.');
   }
-  if (pick === 5) { saved = {}; save({}); }
+  if (pick === 5) { fm.writeString(savePath, '{}'); saved = {}; }
 }
 
 // A tapped circle runs this once with the action, then iOS runs it again to redraw

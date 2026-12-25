@@ -326,6 +326,15 @@
         check('unticked: open again', T('W soon')[0].done === null);
       }
 
+      // the list must follow the account, not whichever device spoke last
+      other.set('users/A/tasks/wother', task('wother', 'W elsewhere', Date.now(), { due: today }));
+      await wait(4500);
+      check('a task added on another device reaches the widget', sum().tasks.some(t => t.title === 'W elsewhere'), sum().tasks);
+      FS.docs['users/A/widget/' + link().key].json = JSON.stringify({ ...sum(), tasks: [] });   // a device that was behind
+      other.set('users/A/tasks/wother', task('wother', 'W elsewhere 2', Date.now() + 5, { due: today }));
+      await wait(4500);
+      check('a list saved by a device that was behind is put right', sum().tasks.some(t => t.title === 'W elsewhere 2'), sum().tasks);
+
       press(/Reset/); await wait(300);
       check('Reset: new key, old summary gone', link().key !== first && docs().length === 2 && !cloud('users/A/widget/' + first), docs());
       press(/Turn off/); await wait(300);

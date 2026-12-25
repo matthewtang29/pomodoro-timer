@@ -8,7 +8,8 @@
 // whether it's done today, and the titles and dates of open tasks: the dated ones first, then the rest.
 // Never journal text, day ratings, bed or wake times, notes or budget.
 //
-// The device that made a change publishes it (sync.js calls publish() when it sends changes).
+// The device that made a change publishes it (sync.js calls publish() when it sends changes), and
+// so does any open device that receives one: a device that was behind may have saved an older list.
 // Dates are kept rather than "overdue", so the widget is still right after midnight.
 //
 // Ticks made on the widget come back through users/{uid}/widget/{key}-taps, which whoever has the
@@ -42,11 +43,18 @@ const PhoneWidget = (() => {
       undated: open.filter(t => !t.due).slice(0, MAX_TASKS - dated.length).map(t => ({ id: t.id, title: title(t) })),
     };
   }
-  const body = () => ({ json: JSON.stringify(summary()), u: Date.now() });
+  let sent = '', later = null;
+  const body = () => ({ json: (sent = JSON.stringify(summary())), u: Date.now() });
   // update, not set: if the link was just reset or turned off elsewhere, this must not bring the old one back
   function publish() {
     if (!user || !ready || !key) return;
     doc(key).update(body()).catch(e => { if (e.code !== 'not-found') console.warn('widget summary not saved', e); });
+  }
+
+  // something arrived from another device: a moment later, so a run of changes is saved once
+  function received() {
+    clearTimeout(later);
+    later = setTimeout(() => { if (ready && key && JSON.stringify(summary()) !== sent) publish(); }, 2500);
   }
 
   // ---------------------------------------------------------------- ticks made on the widget
@@ -108,7 +116,7 @@ const PhoneWidget = (() => {
   function onAuth(u, d) {
     if (stopLink) stopLink();
     if (stopTaps) stopTaps();
-    stopLink = stopTaps = null; user = u; db = d; ready = false; key = undefined; problem = '';
+    stopLink = stopTaps = null; clearTimeout(later); user = u; db = d; ready = false; key = undefined; problem = '';
     if (!u) return;
     stopLink = doc('link').onSnapshot(s => {
       if (user !== u) return;
@@ -120,7 +128,19 @@ const PhoneWidget = (() => {
       if (open) redraw();
     }, e => { if (user === u) { problem = e.code === 'permission-denied' ? 'The new database rules need to be published first.' : (e.message || String(e)); if (open) redraw(); } });
   }
-  function onReady(redrawViews) { ready = true; refresh = redrawViews || refresh; publish(); listenTaps(); }
+  // live: everything came from the server. If not (offline, or a slow start), this device may be
+  // behind: wait until the server answers and its changes have had time to arrive.
+  async function onReady(redrawViews, live) {
+    const u = user;
+    refresh = redrawViews || refresh;
+    while (!live) {
+      try { await doc('link').get({ source: 'server' }); live = true; } catch (e) {}
+      await new Promise(r => setTimeout(r, live ? 5000 : 15000));
+      if (user !== u || !u) return;
+    }
+    ready = true; publish(); listenTaps();
+    if (open) redraw();
+  }
 
   // ---------------------------------------------------------------- settings box
   function newKey() {
@@ -177,5 +197,5 @@ const PhoneWidget = (() => {
     return wrap;
   }
 
-  return { onAuth, onReady, publish, box, summary, get off() { return !!problem; } };
+  return { onAuth, onReady, publish, received, box, summary, get off() { return !!problem; } };
 })();

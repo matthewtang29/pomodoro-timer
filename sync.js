@@ -657,11 +657,11 @@ const Sync = (() => {
     }
 
     if (!firstLoaded[kind]) {
-      firstLoaded[kind] = true;
+      firstLoaded[kind] = fromServer ? 'server' : 'cache';
       queueLocalNewer(kind);
       if (kind === 'planning') schedule(1000);   // not waited for below: see flushPlanning
       else if (['tasks', 'journal', 'days', 'meta', 'habits', 'sleep', 'plan'].every(k => firstLoaded[k])) {
-        PhoneWidget.onReady(refreshViews);
+        PhoneWidget.onReady(refreshViews, Object.values(firstLoaded).every(v => v !== 'cache'));
         flush().then(() => {
           if (justSignedIn) toast('Sync is on: tasks, journal and history now sync across your devices');
           justSignedIn = false;
@@ -669,7 +669,7 @@ const Sync = (() => {
       }
     }
     if (kind === 'planning' && fromServer) TimelineMove.synced();   // the account's plans are here (timelinemove.js)
-    if (changed) refreshViews();
+    if (changed) { refreshViews(); PhoneWidget.received(); }
   }
 
   // Deletion markers older than 90 days are removed from the cloud by whichever device sees them

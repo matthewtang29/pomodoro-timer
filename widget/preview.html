@@ -60,7 +60,7 @@
   class ListWidget extends Stack { constructor() { super(); this.dir = 'column'; } }
 
   // Runs the script once. file: what is saved on the phone; reply: { status, body } or an Error; picks: menu taps
-  async function run({ family = 'small', file = { link: LINK }, reply, inApp = false, clip = '', picks = [], width = 393, tall = 852, tap = null, post = 200, site = null, mine = src }) {
+  async function run({ family = 'small', file = { link: LINK }, reply, inApp = false, clip = '', picks = [], width = 393, tall = 852, tap = null, post = 200, site = null, mine = src, during = null }) {
     const box = { widget: null, file: file && JSON.stringify(file), asked: [], posts: [], site: 0, mine, alerts: [], done: false };
     const fm = {
       joinPath: (a, b) => a + '/' + b, libraryDirectory: () => '/lib',
@@ -69,6 +69,7 @@
     class Request {
       constructor(url) { this.url = url; }
       async loadString() {
+        if (during) { const f = during; during = null; box.file = JSON.stringify(f(JSON.parse(box.file))); }   // another run of the script, meanwhile
         if (this.method === 'PATCH') { box.posts.push([this.url, JSON.parse(JSON.parse(this.body).fields.json.stringValue)]); if (post instanceof Error) throw post; this.response = { statusCode: post }; return '{}'; }
         if (this.url.startsWith('https://matthewtang29.github.io/')) { box.site++; if (!site) throw new Error('offline'); this.response = { statusCode: site.status || 200 }; return site.body; }
         box.asked.push(this.url); if (reply instanceof Error) throw reply; this.response = { statusCode: reply.status }; return reply.body; }
@@ -288,10 +289,23 @@
   check('and sent at the next refresh', t.posts.length === 1 && t.saved.taps[0].sent > 0);
   t = await run({ family: 'medium', file, tap: 'h:H3:1', post: 403 });
   check('a refusal keeps it too', !t.saved.taps[0].sent);
+  // iOS can run the script twice at once: a tap during a refresh, or two quick taps
+  const other = { n: 'bbbbbb1', k: 'h', id: 'H4', on: true, day: key(0), at: Date.now() }, alsoTap = s => ({ ...s, taps: [...(s.taps || []), other] });
+  t = await run({ family: 'medium', file, reply: ok(usual), during: alsoTap });
+  check('a tick made while a refresh is running is not lost', t.saved.taps.some(x => x.n === 'bbbbbb1') && acts(t.widget).includes('h:H4:0'), t.saved.taps);
+  t = await run({ family: 'medium', file, tap: 't:TReadchapter7:1', during: alsoTap });
+  check('two quick ticks: both kept, both sent', t.saved.taps.length === 2 && t.saved.taps.every(x => x.sent) && t.posts[t.posts.length - 1][1].length === 2, [t.saved.taps, t.posts.length]);
+  t = await run({ family: 'medium', file: { ...file, last: { at: Date.now() - 60000, data: { ...usual, undated: [] } } }, reply: ok({ ...older, tasks: older.tasks.slice(0, 1) }) });
+  check('an old copy of the app saved a shorter, old-style list: not used', /Calculus quiz review/.test(words(t.widget).join('|')) && /As of/.test(words(t.widget).join('|')), words(t.widget));
+  const behind = [{ n: 'aaaaaa1', k: 't', id: 'TReadchapter7', on: true, day: key(0), at: Date.now() - 5 * 60000, sent: 1 }], marked = r => { const b = JSON.parse(r.body); b.fields.seen = { stringValue: '["aaaaaa1"]' }; return { ...r, body: JSON.stringify(b) }; };
+  t = await run({ family: 'small', file: { ...file, taps: behind }, reply: marked(ok(usual)) });
+  check('the app has the tick but its list is not updated yet: the tick holds', !/Read chapter 7/.test(words(t.widget).join('|')) && t.posts.length === 0, words(t.widget));
+  t = await run({ family: 'small', file: { ...file, taps: [{ ...behind[0], seen: Date.now() - 11 * 60000 }] }, reply: marked(ok(usual)) });
+  check('but not for ever: the app has the last word', /Read chapter 7/.test(words(t.widget).join('|')) && t.saved.taps.length === 0);
   const old = [{ n: 'aaaaaa1', k: 't', id: 'TReadchapter7', on: true, day: key(0), at: Date.now() - 5 * 60000, sent: Date.now() }];
   t = await run({ family: 'small', file: { ...file, taps: old }, reply: ok(usual) });
   check('a few minutes on: the task leaves and the next one moves up', !/Read chapter 7/.test(words(t.widget).join('|')) && /Call home/.test(words(t.widget).join('|')), words(t.widget));
-  const seen = ok(usual); { const b = JSON.parse(seen.body); b.fields.seen = { stringValue: '["aaaaaa1"]' }; seen.body = JSON.stringify(b); }
+  const seen = ok({ ...usual, tasks: usual.tasks.filter(x => x.id !== 'TReadchapter7') }); { const b = JSON.parse(seen.body); b.fields.seen = { stringValue: '["aaaaaa1"]' }; seen.body = JSON.stringify(b); }
   t = await run({ family: 'small', file: { ...file, taps: old }, reply: seen });
   check('once the app has it, the phone forgets it', t.saved.taps.length === 0 && t.posts.length === 0);
   t = await run({ family: 'medium', file, tap: 'x:nonsense' });
