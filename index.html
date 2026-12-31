@@ -23,7 +23,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.12.31b">
+<link rel="stylesheet" href="style.css?v=2026.12.31c">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -88,6 +88,9 @@
       </button>
       <button role="tab" id="tabSleep" data-tab="sleep" aria-selected="false" aria-controls="sleepView">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 1 1 9.5 4.5a6 6 0 0 0 10 10z"/></svg><span>Sleep</span>
+      </button>
+      <button role="tab" id="tabChat" data-tab="chat" aria-selected="false" aria-controls="chatView">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7.5L7 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/></svg><span>Chat</span>
       </button>
     </div>
 
@@ -606,6 +609,47 @@
     </section>
   </div>
 
+  <!-- ============================== CHAT (computers) ============================== -->
+  <div id="chatView" class="view wide chat" role="tabpanel" aria-labelledby="tabChat" hidden>
+    <div class="ch-talk">
+      <div id="chatOff" hidden>
+        <h2 class="ch-big">Ask about your tasks</h2>
+        <p class="ch-lead">Or say what to change, and approve it before it happens. The chat uses a free AI that runs on this computer, so it costs nothing, works offline and sends nothing to the internet.</p>
+        <button type="button" class="primary ch-go" id="chatOn">Turn on the chat</button>
+        <p class="ch-lead ch-need">It needs Ollama, a free program, on this computer. <a data-chatguide target="_blank" rel="noopener">Setup guide</a></p>
+      </div>
+      <div id="chatStart" hidden>
+        <h2 class="ch-big">What do you need?</h2>
+        <p class="ch-lead">Ask about your tasks, plans, focus time or habits, or say what to change. You approve every change first.</p>
+        <div class="ch-try" id="chatTry"></div>
+      </div>
+      <header class="page-head" id="chatTop" hidden>
+        <div class="ph-text"><h2>Chat</h2></div>
+        <button type="button" class="soft" id="chatNew">New chat</button>
+      </header>
+      <div class="ch-log" id="chatLog" role="log" aria-label="Conversation" hidden></div>
+      <p class="ch-doing" id="chatDoing" role="status" hidden><i aria-hidden="true"></i><span id="chatDoingText"></span></p>
+      <div class="ch-error" id="chatError" role="alert" hidden></div>
+      <div class="ch-put">
+        <div class="ch-halt" id="chatHalt" role="status" hidden>
+          <div><b id="chatHaltTitle"></b><p><span id="chatHaltText"></span> <a data-chatguide target="_blank" rel="noopener">Setup guide</a></p></div>
+          <button type="button" class="primary" id="chatRetry">Try again</button>
+        </div>
+        <form class="ch-box" id="chatForm" autocomplete="off" hidden>
+          <input id="chatInput" aria-label="Message" maxlength="4000">
+          <button type="submit" id="chatSend" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><i aria-hidden="true"></i></button>
+        </form>
+      </div>
+    </div>
+    <aside class="ch-reads" id="chatReads" aria-label="What it can read" hidden>
+      <h3>What it can read</h3>
+      <p>Your tasks, plans, projects, focus time and habits. The AI runs on this computer and nothing is sent to the internet.</p>
+      <div id="chatSwitches"></div>
+      <p>Turning one off also starts a new chat.</p>
+      <button type="button" class="link-btn" id="chatTurnOff">Turn off the chat</button>
+    </aside>
+  </div>
+
   <!-- ============================== MORE (phones) ============================== -->
   <div id="browseView" class="view" hidden>
     <header class="page-head">
@@ -673,32 +717,34 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.12.31b"></script>
-<script src="claudestatus.js?v=2026.12.31b"></script>
-<script src="app.js?v=2026.12.31b"></script>
-<script src="localtimer.js?v=2026.12.31b"></script>
-<script src="notify.js?v=2026.12.31b"></script>
-<script src="score.js?v=2026.12.31b"></script>
-<script src="analytics.js?v=2026.12.31b"></script>
-<script src="tasks.js?v=2026.12.31b"></script>
-<script src="calendar.js?v=2026.12.31b"></script>
-<script src="planning.js?v=2026.12.31b"></script>
-<script src="timelinemove.js?v=2026.12.31b"></script>
-<script src="journal.js?v=2026.12.31b"></script>
-<script src="journalvideo.js?v=2026.12.31b"></script>
-<script src="habits.js?v=2026.12.31b"></script>
-<script src="sleep.js?v=2026.12.31b"></script>
-<script src="dashboard.js?v=2026.12.31b"></script>
-<script src="points.js?v=2026.12.31b"></script>
-<script src="phonewidget.js?v=2026.12.31b"></script>
-<script src="sync.js?v=2026.12.31b"></script>
-<script src="livesync.js?v=2026.12.31b"></script>
-<script src="push.js?v=2026.12.31b"></script>
-<script src="theme.js?v=2026.12.31b"></script>
-<script src="shortcuts.js?v=2026.12.31b"></script>
-<script src="minitimer.js?v=2026.12.31b"></script>
-<script src="mobile.js?v=2026.12.31b"></script>
-<script src="recap.js?v=2026.12.31b"></script>
-<script src="main.js?v=2026.12.31b"></script>
+<script src="boardsync.js?v=2026.12.31c"></script>
+<script src="claudestatus.js?v=2026.12.31c"></script>
+<script src="app.js?v=2026.12.31c"></script>
+<script src="localtimer.js?v=2026.12.31c"></script>
+<script src="notify.js?v=2026.12.31c"></script>
+<script src="score.js?v=2026.12.31c"></script>
+<script src="analytics.js?v=2026.12.31c"></script>
+<script src="tasks.js?v=2026.12.31c"></script>
+<script src="calendar.js?v=2026.12.31c"></script>
+<script src="planning.js?v=2026.12.31c"></script>
+<script src="timelinemove.js?v=2026.12.31c"></script>
+<script src="journal.js?v=2026.12.31c"></script>
+<script src="journalvideo.js?v=2026.12.31c"></script>
+<script src="habits.js?v=2026.12.31c"></script>
+<script src="sleep.js?v=2026.12.31c"></script>
+<script src="dashboard.js?v=2026.12.31c"></script>
+<script src="points.js?v=2026.12.31c"></script>
+<script src="phonewidget.js?v=2026.12.31c"></script>
+<script src="sync.js?v=2026.12.31c"></script>
+<script src="livesync.js?v=2026.12.31c"></script>
+<script src="push.js?v=2026.12.31c"></script>
+<script src="theme.js?v=2026.12.31c"></script>
+<script src="shortcuts.js?v=2026.12.31c"></script>
+<script src="minitimer.js?v=2026.12.31c"></script>
+<script src="mobile.js?v=2026.12.31c"></script>
+<script src="recap.js?v=2026.12.31c"></script>
+<script src="chat.js?v=2026.12.31c"></script>
+<script src="chatpage.js?v=2026.12.31c"></script>
+<script src="main.js?v=2026.12.31c"></script>
 </body>
 </html>

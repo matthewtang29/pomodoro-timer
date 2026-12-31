@@ -16,6 +16,7 @@ A study planner and Pomodoro timer web app. The timer runs in the app itself, on
 - **Word cloud:** the words used most in your journal over a week or a month, the most used one biggest and in the middle. Common filler words are left out and forms of a word (lecture / lectures, studied / studying) count together. Tap a word to see the days it comes from. It's in the weekly recap and under **Word cloud** on the Journal tab, and it is worked out on the device: journal text isn't sent anywhere for it
 - **Habits tab:** a monthly grid, one row per habit; click a box to cycle empty → ✓ → ✕
 - **Sleep tab:** bedtime and wake time for each night in 15-minute steps, filed under the morning you woke up, with a Day / Week / Month / 6 months / Year chart and averages
+- **Chat tab** (computers only, off until you turn it on): ask about your tasks and plans, or say what to change. It uses a free AI model running on your own computer in Ollama, so it costs nothing, works offline and sends nothing to the internet. The app shows each change and makes it only when you press **Approve**. The journal and budget each have their own switch, off to start with. Setup: [CHAT-SETUP.md](CHAT-SETUP.md)
 - **Desk board** (Chrome or Edge on a computer): press **Connect board** to link the USB board over Web Serial. It is a display only: it shows your top dated tasks and the status of Claude Code jobs and plan usage. The timer always runs in the app
 - **Keyboard shortcuts:** `Ctrl+Space` adds a task and `Ctrl+0` starts a 25/5 session from any tab (`Space` pauses / resumes); the installed app's taskbar menu has "Start 25/5 session" and "Add a task" too. Page zoom is left to the browser, so you can make the text bigger
 - **Installable app** that works offline
@@ -72,6 +73,7 @@ No dependencies and no build: open a page from a local server (for example `pyth
 - `tests.html`: the desk-board logic (`boardsync.js`, `claudestatus.js`).
 - `logic-tests.html`: the quick-add parser and repeats (`tasks.js`), session and daily scores (`score.js`), merged study days (`sync.js`), journal averages, important days and moods (`journal.js`), the weekly recap's totals and pop-up rules and the word cloud's counting and layout (`recap.js`), and a check that the built-in timer and the cloud function's alert scheduler follow the same phase rules. It runs the real app in a hidden frame with its own in-memory storage and a pinned clock.
 - `sync-tests.html`: cloud sync, backup restore, the account-switch prompt and keeping journal video clips when a newer copy of an entry arrives, in a hidden frame against an in-memory fake of Firebase (nothing is sent anywhere). Takes about a minute and a half.
+- `chat-tests.html`: the chat (`chat.js`, `chatpage.js`): what the AI is told, what waits for approval, undo, and what happens when Ollama is closed or answers badly. Uses made-up data and a stand-in for the AI.
 - `video-tests.html`: the video journal (`journalvideo.js`): really records from the camera and microphone (allow them when asked, or run Chromium with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required` for a synthetic camera), then checks saving, playback and seeking, recovery after a crash or reload, stopping on leaving the tab, delete and Undo, restore, audio only, blocked permissions, full storage and browsers without MediaRecorder. Uses its own test database, never the app's clips. About a minute and a half.
 - `cloud/functions/test.js`: plain Node checks of the cloud function (`node test.js` from `cloud/functions`; not deployed). `logic-tests.html` also loads that file's `upcomingAlerts` in the browser for the timer check.
 
@@ -103,10 +105,11 @@ phonewidget.js                  Summary and settings box for the iPhone widget
 widget/pomegranate-widget.js    iPhone Home Screen widget, run by the free Scriptable app (preview.html shows it with sample data)
 theme.js                        Theme settings
 shortcuts.js                    Keyboard shortcuts and the quick-add box
+chat.js, chatpage.js            Chat with a local AI (setup: CHAT-SETUP.md, model: chat.Modelfile)
 main.js                         Tabs, install-as-app, start-up
 manifest.webmanifest, sw.js     Installable app (PWA) setup
 tests.html, logic-tests.html,
-sync-tests.html,
+sync-tests.html, chat-tests.html,
 video-tests.html                Test pages (see Tests)
 hotkeys/                        Windows global hotkeys (install-hotkeys.ps1)
 icons/                          App icons and robot mascots (icons/bots/)

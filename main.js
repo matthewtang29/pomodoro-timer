@@ -6,10 +6,12 @@ document.addEventListener('contextmenu', e => {
   if (!e.target.closest('input, textarea, [contenteditable="true"]')) e.preventDefault();
 });
 
-const VIEWS = { today: 'todayView', timer: 'timerView', tasks: 'tasksView', calendar: 'calView', planning: 'planningView', journal: 'journalView', habits: 'habitsView', sleep: 'sleepView', browse: 'browseView' };
+const VIEWS = { today: 'todayView', timer: 'timerView', tasks: 'tasksView', calendar: 'calView', planning: 'planningView', journal: 'journalView', habits: 'habitsView', sleep: 'sleepView', chat: 'chatView', browse: 'browseView' };
 
 function showTab(name) {
   if (!VIEWS[name]) name = 'timer';
+  // the chat's AI runs on a computer, so a phone goes to Today instead
+  if (name === 'chat' && $('chatView').hidden && window.matchMedia('(max-width: 720px)').matches) name = 'today';
   const moved = $(VIEWS[name]).hidden;
   for (const [key, id] of Object.entries(VIEWS)) $(id).hidden = key !== name;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
@@ -25,6 +27,7 @@ function showTab(name) {
   if (name === 'habits') renderHabits();
   if (name === 'sleep') renderSleep();
   if (name === 'timer') renderTimerTask();
+  if (name === 'chat') ChatPage.open();   // chatpage.js
   paintPhoneNav(name);   // mobile.js
   if (moved) window.scrollTo(0, 0);
   history.replaceState(null, '', name === 'timer' ? location.pathname + location.search : '#' + name);

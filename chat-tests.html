@@ -157,6 +157,7 @@
     const everything = () => ['pomodoro-tasks-v1', 'pomodoro-plan-v2', 'pomodoro-habits-v1', 'pomodoro-journal-v1', 'pomodoro-planning-v1'].map(k => w.localStorage.getItem(k)).join('');
     const results = i => sent[i].body.messages.at(-1).content.filter(b => b.type === 'tool_result');
     const last = () => Chat.turns.at(-1);
+    const heard = () => Chat._test.history.at(-2).content.filter(b => b.type === 'tool_result');   // what the AI is told after Approve
     const start = (...replies) => { Chat.clear(); sent = []; script = replies; };
     const ask = async (text, ...replies) => { start(...replies); await Chat.send(text); };
 
@@ -271,7 +272,7 @@
     const blocks = () => Object.values(JSON.parse(w.localStorage.getItem('pomodoro-plan-v2')).blocks).filter(b => b.title === 'Circuits lab report');
     eq('  one block, though Approve was pressed twice', blocks().map(b => [b.day, b.start, b.end]), [['2026-06-19', '15:00', '16:00']]);
     ok('  the rest of the task is untouched', task('lab').priority === 1 && task('lab').subtasks.length === 2 && task('lab').project === 'ECE140');
-    eq('  the AI is told, and closes', [results(2).map(r => r.content), last().text], [['Approved and done.', 'Approved and done.'], 'Moved to Friday at 3.']);
+    eq('  the AI is told, and the app says it, not the AI', [heard().map(r => r.content), last().who, sent.length], [['Approved and done.', 'Approved and done.'], 'changes', 2]);
     const card = Chat.turns.find(t => t.who === 'changes');
     Chat.undo(card);
     eq('undo puts both back', [card.state, task('lab').due, blocks().length], ['undone', '2026-06-18', 0]);
@@ -282,7 +283,7 @@
     group('Every other change: approve, then undo');
     const change = async (name, input, look, want, isBack) => {
       const was = JSON.stringify(look());
-      await ask('do it', [use(name, input)], say('Done.'));
+      await ask('go ahead', [use(name, input)], say('Done.'));
       const c = last(), words = [c.items[0].title, ...c.items[0].rows.map(r => r.join(' > ')), c.items[0].note || ''].join(' | ');
       ok(`${name}: waits (${words})`, c.state === 'waiting' && JSON.stringify(look()) === was, c.state);
       await Chat.approve();
@@ -314,7 +315,7 @@
     await ask('delete the reading task', [use('delete_task', { id: 'read' })], say('OK.'));
     await Chat.send('no, wait');
     eq('typing instead of answering also means no', [everything() === before, Chat.turns.find(t => t.who === 'changes').state, results(1)[0].content.slice(0, 13)], [true, 'declined', 'Not approved:']);
-    await ask('delete it', [use('delete_task', { id: 'read' })]);
+    await ask('delete the reading', [use('delete_task', { id: 'read' })]);
     const oldCard = last();
     Chat.clear();
     await Chat.approve(); Chat.undo(oldCard);
@@ -331,16 +332,29 @@
     await ask('many', Array.from({ length: 12 }, (_, i) => use('add_task', { title: 'T' + i })), say('ok'));
     eq('ten changes at a time', last().items.length, 10);
     await Chat.approve();
-    eq('  the others are turned down', results(1).filter(r => /Only 10/.test(r.content)).length, 2);
+    eq('  the others are turned down', heard().filter(r => /Only 10/.test(r.content)).length, 2);
     Chat.undo(Chat.turns.find(t => t.who === 'changes'));
     eq('  and undo removes all ten', saved().filter(t => /^T\d/.test(t.title)).length, 0);
 
+    group('What a small model gets wrong');
+    await ask('Move my lab report to Friday at 3', [use('change_task', { id: 'lab', due: 'friday' })], [use('change_task', { id: 'lab', due: 'Fri 2026-06-19' }), use('add_block', { title: 'Lab report', day: 'friday', start: '15:00', end: '16:00' })]);
+    eq('a forgotten time is sent back once', [last().items.length, /also gave a time/.test(results(1)[0].content)], [2, true]);
+    await ask('Move my lab report to Friday at 3', [use('change_task', { id: 'lab', due: 'friday' })], [use('change_task', { id: 'lab', due: 'friday' })]);
+    ok('  and if it is still missing, the card says so', last().items.length === 1 && /time isn't included/.test(last().items[0].note), last().items);
+    await ask('Delete that one', [use('delete_task', { id: 'evil' })], say('Which one?'));
+    eq('"that one" with nothing named: it has to ask', [last().text, Chat.waiting], ['Which one?', false]);
+    await ask('Delete that laundry task', [use('delete_task', { id: 'wash' })]);
+    ok('  but a named one is fine', Chat.waiting);
+    Chat.approve();
+    eq('the app says what was done, without asking the AI', [sent.length, Chat._test.history.at(-1).content[0].text], [1, 'Done: Delete “Laundry” (due Tuesday, Jun 16).']);
+    Chat.undo(last());
+
     group('Something changed meanwhile');
-    await ask('move it', [use('change_task', { id: 'read', due: '2026-06-25' })], say('It had changed.'));
+    await ask('move the reading', [use('change_task', { id: 'read', due: '2026-06-25' })], say('It had changed.'));
     g("taskById('read').title = 'Read chapter 9'; saveTasks()");
     await Chat.approve();
-    eq('a task edited while waiting is left alone', [task('read').due, last().text, Chat.turns.find(t => t.who === 'changes').state, results(1)[0].is_error], ['2026-06-22', 'It had changed.', 'failed', true]);
-    await ask('move it', [use('change_task', { id: 'read', due: '2026-06-25' })], say('Moved.'));
+    eq('a task edited while waiting is left alone', [task('read').due, Chat.turns.find(t => t.who === 'changes').state, heard()[0].is_error], ['2026-06-22', 'failed', true]);
+    await ask('move the reading', [use('change_task', { id: 'read', due: '2026-06-25' })], say('Moved.'));
     g("taskById('read').focusSec = 90");
     await Chat.approve();
     eq('focus time ticking on it doesn\'t count as a change', task('read').due, '2026-06-25');
@@ -356,7 +370,10 @@
 
     group('When things go wrong');
     const trouble = async (name, reply, code, retry) => { await ask('hi', reply); eq(name, [Chat.error && Chat.error.code, Chat.error && Chat.error.retry, Chat.busy], [code, retry, false]); };
-    await trouble('an error', { error: 'something broke', status: 500 }, 'other', true);
+    start(); script = [{ error: 'bad tool', status: 500 }, say('Second time lucky.')]; await Chat.send('hi');
+    eq('one failed reply is tried again by itself', [last().text, Chat.error, sent.length], ['Second time lucky.', null, 2]);
+    start(); script = [{ error: 'something broke', status: 500 }, { error: 'something broke', status: 500 }]; await Chat.send('hi');
+    eq('an error', [Chat.error && Chat.error.code, Chat.error && Chat.error.retry, Chat.busy], ['other', true, false]);
     script = [say('Hello again.')];
     await Chat.retry();
     eq('  Try again carries on', [last().text, Chat.error, Chat.turns.length], ['Hello again.', null, 2]);
@@ -392,6 +409,37 @@
     const bytes = sent.map(s => s.text.length);
     ok('it stays inside the model\'s memory', Math.max(...bytes) < 40000 && Chat.error === null, bytes);
     ok('  by starting again from the last messages', bytes.some((x, i) => i && x < bytes[i - 1]), bytes);
+    group('The page');
+    ollama = 'ready'; Chat.clear(); Chat.setSwitch('on', false); Chat._test.set({ found: '' });
+    const byId = id => w.document.getElementById(id), shown = id => !!byId(id) && !byId(id).closest('[hidden]');
+    const type = async t => { byId('chatInput').value = t; byId('chatForm').requestSubmit(); await wait(60); };
+    w.showTab('chat');
+    eq('first time: only an offer to turn it on', [shown('chatOn'), shown('chatForm'), shown('chatReads')], [true, false, false]);
+    script = [say('Hi')];
+    byId('chatOn').click(); await wait(60);
+    eq('turned on: examples and a message box', [shown('chatTry'), shown('chatForm'), shown('chatHalt')], [true, true, false]);
+    eq('the journal and budget switches are off', [...w.document.querySelectorAll('[data-chatswitch]')].map(b => b.getAttribute('aria-checked')), ['false', 'false']);
+    script = [say('<img src=x onerror=alert(1)> **Two** things:\n- Laundry\n- Lab report')];
+    await type('<b>due?</b>');
+    eq('nothing the AI or the person writes becomes HTML', [byId('chatLog').querySelectorAll('img, b').length, byId('chatLog').querySelectorAll('li').length, byId('chatLog').querySelector('.ch-you').textContent], [0, 2, '<b>due?</b>']);
+    const tasksBefore = JSON.stringify(w.eval('tasks').items);
+    script = [[use('delete_task', { id: 'wash' })]];
+    await type('delete laundry');
+    const go = [...byId('chatLog').querySelectorAll('button')].find(b => b.textContent === 'Approve');
+    ok('a change waits behind Approve', !!go && JSON.stringify(w.eval('tasks').items) === tasksBefore);
+    script = [say('Deleted.')];
+    if (go) go.click(); await wait(80);
+    ok('  Approve does it', !w.eval('tasks').items.some(t => t.id === 'wash'));
+    const undo = [...byId('chatLog').querySelectorAll('button')].find(b => b.textContent === 'Undo');
+    if (undo) undo.click();
+    ok('  Undo brings it back', w.eval('tasks').items.some(t => t.id === 'wash'));
+    ollama = 'stopped'; Chat._test.set({ found: '' });
+    await type('still there?');
+    eq('Ollama closed: says so and keeps the words', [shown('chatHalt'), shown('chatForm'), byId('chatInput').value], [true, false, 'still there?']);
+    w.showTab('tasks');
+    ok('  and the rest of the app carries on', shown('taskList'));
+    eq('phones: not in the bar or under More', w.document.querySelectorAll('#mBar [data-tab="chat"], #browseView [data-tab="chat"]').length + [...w.document.querySelectorAll('#browseList .br-row')].filter(b => /chat/i.test(b.textContent)).length, 0);
+    ollama = 'ready'; Chat.clear();
     eq('the chat asked nobody but Ollama', strangers.filter(u => /anthropic|chat|11434/.test(u)), []);
   }
 
@@ -403,7 +451,6 @@
       const frame = document.createElement('iframe');
       frame.title = 'App under test';
       let doc = html.replace(/<head>/i, '<head><script>parent.installFakes(window)<\/script>');
-      if (!/src="chat\.js/.test(doc)) doc = doc.replace(/<\/body>/i, '<script src="chat.js?t=' + Date.now() + '"><\/script></body>');
       frame.srcdoc = doc;
       const loaded = new Promise(r => frame.addEventListener('load', r, { once: true }));
       document.body.append(frame);

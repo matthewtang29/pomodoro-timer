@@ -21,10 +21,13 @@ where these steps have been done, and not on a phone.
    this device or your local network, choose **Allow**.
 
 ## Good to know
-- The first question after a while is slow, because the model has to load: 10 to 45 seconds in our tests. After that
-  an answer takes about 7 seconds. It uses about 4 GB of memory, and gives it back after 5 minutes without a question.
-- It's a small model and gets things wrong now and then. Read each change before you press Approve.
-- "The AI isn't running": open Ollama from the Start menu.
+- The first question after a while is slow, because the model has to load: up to 45 seconds in our tests. After that
+  an answer takes about 6 seconds with a short task list and about 15 seconds with 30 tasks. It uses about 4 GB of
+  memory, and gives it back after 5 minutes without a question.
+- It's a small model and gets things wrong now and then, sometimes in a way that sounds right. Read each change before
+  you press Approve, and check the Tasks page when an answer matters.
+- "The AI isn't running": open Ollama from the Start menu. If it's already open, the browser may be blocking it: click the
+  icon left of the web address and allow the site to connect to apps on this device or your local network.
 - "Doesn't let this page in yet": step 3, including quitting and reopening Ollama.
 - "The model isn't installed yet": step 2.
 - To remove it all: `ollama rm pomegranate-chat qwen3.5:4b-q4_K_M`, delete `OLLAMA_ORIGINS` from your environment
