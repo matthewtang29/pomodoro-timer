@@ -965,7 +965,7 @@ const Sync = (() => {
   // A private link that Apple Calendar (or Google/Outlook) subscribes to, read-only. Served by the
   // calendarFeed cloud function (cloud/functions/index.js), which checks the link's key against
   // users/{uid}/calfeed/key: { key, created, show }. show lists what to include (missing = all).
-  // Opened from the Calendar page, Browse on a phone, and Settings (openCalendarLink).
+  // Opened from the Calendar page, More on a phone, and Settings (openCalendarLink).
   const FEED_URL = `https://us-central1-${FIREBASE_CONFIG.projectId}.cloudfunctions.net/calendarFeed`;
   const FEED_KINDS = [
     ['tasks', 'Tasks', 'Open tasks, on their due dates'],
@@ -1086,7 +1086,7 @@ const Sync = (() => {
     if (IS_APPLE) main.append(add, copy); else main.append(copy);
     dlg.append(main);
     dlg.append(note(IS_APPLE ? 'Tap Add, then Subscribe. If nothing opens, copy the link, then in Calendar choose Add Subscription Calendar (iPhone) or File → New Calendar Subscription (Mac).'
-      : 'On your iPhone, open Pomegranate → Browse → Apple Calendar and tap Add. Or paste this link into any calendar app that takes a subscription link.'));
+      : 'On your iPhone, open Pomegranate → More → Apple Calendar and tap Add. Or paste this link into any calendar app that takes a subscription link.'));
     dlg.append(note('Apple checks for changes on its own schedule, often about once an hour and sometimes longer, so changes here don’t show up right away.'));
 
     if (feed.key) {

@@ -1362,7 +1362,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pn-item .pn-when.none { opacity: .45; }
 .pn-item:hover .pn-when, .pn-item .pn-when:focus { border-color: var(--line); opacity: 1; }
 
-/* ======================================================= task sheet, phone bar and Browse (mobile.js) */
+/* ======================================================= task sheet, phone bar and More (mobile.js) */
 .task-sheet { padding: 18px 20px; max-height: 84vh; overflow-y: auto; }
 .task-sheet:focus { outline: 0; }
 .task-sheet .task-edit { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-direction: column; }
@@ -1613,7 +1613,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rc-day span { color: var(--muted); overflow-wrap: anywhere; }
 .rc-foot { display: flex; justify-content: flex-end; }
 @media (max-width: 720px) {
-  .rc-open { display: none; }   /* phones: in Browse */
+  .rc-open { display: none; }   /* phones: in More */
   html:not(.popup) .recap { max-height: 90vh; max-height: 90dvh; gap: 18px; }
   .rc-main { font-size: 22px; }
   .rc-row { grid-template-columns: 78px repeat(7, minmax(0, 1fr)); }

@@ -1,10 +1,10 @@
 // ================================================================= PHONE LAYOUT
-// On a phone the sidebar is replaced by a bar along the bottom, a round + button and a Browse
+// On a phone the sidebar is replaced by a bar along the bottom, a round + button and a More
 // page that holds everything else (style.css shows them at 720px and under).
 // Also the task sheet: tapping a task opens it in a card from the bottom (a dialog on a computer).
 
-const BAR_TABS = ['today', 'tasks', 'habits', 'sleep'];
-const BROWSE_TABS = ['timer', 'calendar', 'planning', 'journal'];
+const BAR_TABS = ['today', 'calendar', 'journal', 'habits'];
+const BROWSE_TABS = ['tasks', 'timer', 'planning', 'sleep'];
 
 (() => {
   const icon = name => document.querySelector(`.side-tabs [data-tab="${name}"] svg`).cloneNode(true);
@@ -22,7 +22,14 @@ const BROWSE_TABS = ['timer', 'calendar', 'planning', 'journal'];
     const b = el('button', 'br-row');
     b.type = 'button';
     b.append(icon(name), el('span', null, label(name)));
-    b.addEventListener('click', () => showTab(name));
+    b.addEventListener('click', () => {
+      // Tasks starts from every open task: not the last project, or the Completed list this page also opens
+      if (name === 'tasks') {
+        if (projFilter) { projFilter = ''; qaFollowProject(); }
+        if (taskView === 'done') setTaskView('all');
+      }
+      showTab(name);
+    });
     list.append(b);
   });
   const done = el('button', 'br-row');
@@ -43,7 +50,7 @@ $('sideAdd').addEventListener('click', openQuickAdd);
 $('mBack').addEventListener('click', () => showTab('browse'));
 $('browseSettings').addEventListener('click', () => $('themeBtn').click());
 
-// called by showTab: which bottom button is lit, and the way back to Browse
+// called by showTab: which bottom button is lit, and the way back to More
 function paintPhoneNav(name) {
   const inBrowse = !BAR_TABS.includes(name);
   $('mBrowse').setAttribute('aria-selected', String(inBrowse));

@@ -22,7 +22,7 @@
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2026.12.24a">
+<link rel="stylesheet" href="style.css?v=2026.12.31a">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
@@ -158,7 +158,7 @@
 
   <div class="content">
   <div id="saveWarn" class="banner" role="alert" hidden>Couldn't save. Storage is full or blocked. Back up now from Settings.</div>
-  <button type="button" class="m-back" id="mBack" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Browse</button>
+  <button type="button" class="m-back" id="mBack" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>More</button>
 
   <!-- ============================== TODAY ============================== -->
   <div id="todayView" class="view wide dash" role="tabpanel" aria-labelledby="tabToday" hidden>
@@ -606,10 +606,10 @@
     </section>
   </div>
 
-  <!-- ============================== BROWSE (phones) ============================== -->
+  <!-- ============================== MORE (phones) ============================== -->
   <div id="browseView" class="view" hidden>
     <header class="page-head">
-      <div class="ph-text"><h2>Browse</h2></div>
+      <div class="ph-text"><h2>More</h2></div>
       <button type="button" class="icon-btn bare" id="browseSettings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
     </header>
     <div class="br-list" id="browseList"></div>
@@ -624,7 +624,7 @@
 <!-- phones: + button and bottom bar (mobile.js adds the other tabs) -->
 <button type="button" class="m-add" id="mAdd" aria-label="Add a task"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <nav class="m-bar" id="mBar" aria-label="Main">
-  <button type="button" data-tab="browse" id="mBrowse" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span>Browse</span></button>
+  <button type="button" data-tab="browse" id="mBrowse" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span>More</span></button>
 </nav>
 
 <!-- Quick add (Ctrl+Space anywhere) -->
@@ -673,32 +673,32 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2026.12.24a"></script>
-<script src="claudestatus.js?v=2026.12.24a"></script>
-<script src="app.js?v=2026.12.24a"></script>
-<script src="localtimer.js?v=2026.12.24a"></script>
-<script src="notify.js?v=2026.12.24a"></script>
-<script src="score.js?v=2026.12.24a"></script>
-<script src="analytics.js?v=2026.12.24a"></script>
-<script src="tasks.js?v=2026.12.24a"></script>
-<script src="calendar.js?v=2026.12.24a"></script>
-<script src="planning.js?v=2026.12.24a"></script>
-<script src="timelinemove.js?v=2026.12.24a"></script>
-<script src="journal.js?v=2026.12.24a"></script>
-<script src="journalvideo.js?v=2026.12.24a"></script>
-<script src="habits.js?v=2026.12.24a"></script>
-<script src="sleep.js?v=2026.12.24a"></script>
-<script src="dashboard.js?v=2026.12.24a"></script>
-<script src="points.js?v=2026.12.24a"></script>
-<script src="phonewidget.js?v=2026.12.24a"></script>
-<script src="sync.js?v=2026.12.24a"></script>
-<script src="livesync.js?v=2026.12.24a"></script>
-<script src="push.js?v=2026.12.24a"></script>
-<script src="theme.js?v=2026.12.24a"></script>
-<script src="shortcuts.js?v=2026.12.24a"></script>
-<script src="minitimer.js?v=2026.12.24a"></script>
-<script src="mobile.js?v=2026.12.24a"></script>
-<script src="recap.js?v=2026.12.24a"></script>
-<script src="main.js?v=2026.12.24a"></script>
+<script src="boardsync.js?v=2026.12.31a"></script>
+<script src="claudestatus.js?v=2026.12.31a"></script>
+<script src="app.js?v=2026.12.31a"></script>
+<script src="localtimer.js?v=2026.12.31a"></script>
+<script src="notify.js?v=2026.12.31a"></script>
+<script src="score.js?v=2026.12.31a"></script>
+<script src="analytics.js?v=2026.12.31a"></script>
+<script src="tasks.js?v=2026.12.31a"></script>
+<script src="calendar.js?v=2026.12.31a"></script>
+<script src="planning.js?v=2026.12.31a"></script>
+<script src="timelinemove.js?v=2026.12.31a"></script>
+<script src="journal.js?v=2026.12.31a"></script>
+<script src="journalvideo.js?v=2026.12.31a"></script>
+<script src="habits.js?v=2026.12.31a"></script>
+<script src="sleep.js?v=2026.12.31a"></script>
+<script src="dashboard.js?v=2026.12.31a"></script>
+<script src="points.js?v=2026.12.31a"></script>
+<script src="phonewidget.js?v=2026.12.31a"></script>
+<script src="sync.js?v=2026.12.31a"></script>
+<script src="livesync.js?v=2026.12.31a"></script>
+<script src="push.js?v=2026.12.31a"></script>
+<script src="theme.js?v=2026.12.31a"></script>
+<script src="shortcuts.js?v=2026.12.31a"></script>
+<script src="minitimer.js?v=2026.12.31a"></script>
+<script src="mobile.js?v=2026.12.31a"></script>
+<script src="recap.js?v=2026.12.31a"></script>
+<script src="main.js?v=2026.12.31a"></script>
 </body>
 </html>

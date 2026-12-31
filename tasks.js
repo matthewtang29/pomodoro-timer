@@ -595,7 +595,7 @@ function renderSideNav() {
   const dueNow = open.filter(t => t.due && t.due <= today).length;
   $('tabTaskCount').textContent = dueNow || '';
   const ps = projects();
-  const boxes = [$('sideProjects'), $('browseProjects')];   // the sidebar, and Browse on a phone
+  const boxes = [$('sideProjects'), $('browseProjects')];   // the sidebar, and More on a phone
   boxes.forEach(b => { b.textContent = ''; b.hidden = projectsFolded; });
   $('sideProjectsWrap').hidden = $('browseProjectsWrap').hidden = !ps.length;
   document.querySelectorAll('[data-projtoggle]').forEach(b => b.setAttribute('aria-expanded', String(!projectsFolded)));
