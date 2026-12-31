@@ -1,6 +1,6 @@
 // ================================================================= THEME
 // Appearance (system / light / dark). Saved in the browser.
-// The colors are fixed: sage green and greys, set in style.css.
+// The colors are fixed: an off-white wall, olive ink and one red button, set in style.css.
 // The <head> of index.html applies the saved theme before the page draws.
 
 const THEME_KEY = 'pomodoro-theme';
@@ -20,7 +20,7 @@ function applyTheme() {
   // windows, so the bar blends in; the sidebar's shade everywhere else (phones, browser tabs)
   const meta = document.querySelector('meta[name="theme-color"]');
   const shade = DESKTOP_APP.matches || root.matches('.popup, .popup-timer') ? '--bg' : '--side';
-  if (meta) meta.content = getComputedStyle(root).getPropertyValue(shade).trim() || '#252525';
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue(shade).trim() || '#eff0ea';
   paintThemeMenu();
 }
 

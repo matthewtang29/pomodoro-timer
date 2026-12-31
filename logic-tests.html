@@ -488,6 +488,20 @@
     const bal = () => g('pointsBalance()');
     const H = (id, checks, created) => ({ id, name: id, created: created || 1, order: 1, checks });
 
+    group('Today: the headline (whatsNow)');
+    resetAll(); g('currentTaskId = null');
+    const now_ = () => { const x = g('whatsNow()'); return [x.title, x.task || null]; };
+    eq('nothing planned or due -> a clear day', now_(), ['A clear day', null]);
+    set(`tasks.items = [{ id: 'n1', title: 'Low one', due: todayKey(), done: null, priority: 4, difficulty: 3, created: 1 }, { id: 'n2', title: 'High one', due: todayKey(), done: null, priority: 1, difficulty: 3, created: 2 }]`);
+    eq('two tasks due -> the high priority one, which Start puts on the timer', now_(), ['High one', 'n2']);
+    g(`currentTaskId = 'n1'`);
+    eq('a task already on the timer wins over other due tasks', now_(), ['Low one', 'n1']);
+    set(`dayPlan.blocks = { b: { day: todayKey(), title: 'Lecture', start: '00:00', end: '00:00', done: false } }`);
+    eq('a plan block going on now -> the block, and the timer keeps its task', now_(), ['Lecture', null]);
+    set(`dayPlan.blocks.b.done = true`);
+    eq('a block ticked off is skipped', now_(), ['Low one', 'n1']);
+    g('currentTaskId = null'); resetAll();
+
     group('dayPoints: each part');
     resetAll();
     eq('an empty day -> 0, with all six parts listed', [P(K).total, P(K).parts.map(p => p.key)], [0, ['focus', 'tasks', 'plan', 'habits', 'sleep', 'journal']]);

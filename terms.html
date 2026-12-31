@@ -10,10 +10,13 @@
 <meta property="og:image" content="https://matthewtang29.github.io/pomodoro-timer/og-image.png">
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <style>
-  :root { --bg: #fafaf7; --text: #1d1f1d; --muted: #5f635e; --line: #e2e3dd; --link: #2f6b3c; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #151715; --text: #ecece8; --muted: #a9ada6; --line: #2c2f2c; --link: #9cc7a3; } }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  @font-face { font-family: "Gabarito"; src: url(fonts/gabarito.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
+  @font-face { font-family: "Instrument Sans"; src: url(fonts/instrument-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+  :root { --bg: #eff0ea; --text: #2c3316; --muted: #50572f; --line: #d3d7c2; --link: #2c3316; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1c2212; --text: #eceedd; --muted: #a7ad8d; --line: #38422a; --link: #eceedd; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 720px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1, h2 { font-family: "Gabarito", system-ui, sans-serif; letter-spacing: -.02em; }
   h1 { font-size: 32px; line-height: 1.2; margin: 0 0 4px; }
   h2 { font-size: 20px; margin: 32px 0 8px; }
   .muted { color: var(--muted); }

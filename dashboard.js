@@ -39,36 +39,94 @@ function dashBars(container, rows, { max, ref, refLabel }) {
   container.append(chart);
 }
 
+// ---------------------------------------------------------------- now
+// The big headline: the task on the timer while a session runs, else the plan block going on now,
+// else the next task due, else the next block. Start runs the session set up on the Timer page,
+// and puts the task in the headline on the timer. app.js calls this on every timer tick.
+let nowTaskId = null;   // the task Start would link; null when the headline isn't a task
+function whatsNow() {
+  const today = todayKey(), n = nowMin();
+  const linked = currentTaskId ? taskById(currentTaskId) : null;
+  const running = status && !IDLE.includes(status.state);
+  const blocks = planBlocks(today).filter(b => !b.done && planEnd(b) > n);
+  const cur = blocks.find(b => planStart(b) <= n), next = blocks.find(b => planStart(b) > n);
+  const at = b => fmtTimeOfDay(b.start);
+  const then = next ? ` ${next.title} is next at ${at(next)}.` : '';
+  if (running) {
+    const phase = `${$('phase').textContent}. ${$('sub').textContent}.`;
+    return { title: linked ? linked.title : cur ? cur.title : 'Focus time', sub: phase };
+  }
+  if (cur) return { title: cur.title, sub: `Until ${fmtTimeOfDay(cur.end)}.${then}` };
+  const due = sortTasksBy(tasks.items.filter(t => !t.done && t.due && t.due <= today), 'due');
+  const task = linked && !linked.done ? linked : due.find(isHigh) || due[0];
+  if (task) {
+    const when = !task.due ? 'On the timer.' : task.due < today ? `Was due ${fmtDue(task.due).toLowerCase() === 'yesterday' ? 'yesterday' : fmtDue(task.due)}.` : task.due === today ? 'Due today.' : `Due ${fmtDue(task.due)}.`;
+    return { title: task.title, sub: when + then, task: task.id };
+  }
+  if (next) return { title: next.title, sub: `Starts at ${at(next)}.` };
+  return tasks.items.some(t => t.done && dayKey(t.done) === today)
+    ? { title: 'All done', sub: 'Nothing else is due or planned today.' }
+    : { title: 'A clear day', sub: 'Nothing is due or planned. Add a task, plan some time, or just start the timer.' };
+}
+function renderNow() {
+  if ($('todayView').hidden) return;
+  const w = whatsNow(), st = status ? status.state : null;
+  nowTaskId = w.task || null;
+  const h = $('nowTitle');
+  if (h.textContent !== w.title) {
+    h.textContent = w.title;
+    h.className = w.title.length > 44 ? 'longest' : w.title.length > 16 || w.title.split(' ').some(x => x.length > 11) ? 'long' : '';
+    h.title = w.title.length > 44 ? w.title : '';
+  }
+  if ($('nowSub').textContent !== w.sub) $('nowSub').textContent = w.sub;
+  setSegClock($('nowClock'), $('time').dataset.clock || '25:00');
+  const label = !st || IDLE.includes(st) ? 'Start' : st === 'FOCUS' || st === 'REST' ? 'Pause' : st.startsWith('PAUSED') ? 'Resume' : st === 'CONTINUE' ? 'Keep going' : 'Open timer';
+  if ($('nowBtn').textContent !== label) $('nowBtn').textContent = label;
+  $('nowBtn').disabled = !st;
+  $('todayView').dataset.phase = $('card').dataset.phase;
+}
+$('nowBtn').addEventListener('click', () => {
+  const st = status ? status.state : null;
+  if (!st) return;
+  if (IDLE.includes(st)) { if (nowTaskId) setCurrentTask(nowTaskId); $('startBtn').click(); }
+  else if (st === 'FOCUS' || st === 'REST' || st.startsWith('PAUSED')) togglePause();
+  else if (st === 'CONTINUE') $('yesBtn').click();
+  else showTab('timer');
+});
+
 function renderDashboard() {
   const today = todayKey();
   const days = dashDays(7);
   $('dashDate').textContent = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 
-  // ---------------- headline numbers
+  // ---------------- what's on now, and the day in one sentence (each number opens its page)
+  renderNow();
   const d = peekDay(today);
-  const focusMin = Math.round(d.focus / 60);
-  $('dbFocus').textContent = fmtDuration(focusMin);
-  $('dbFocusSub').textContent = `of ${fmtDuration(focusGoalMin)} goal`;
-  $('dbFocusMeter').style.width = Math.min(100, focusMin / focusGoalMin * 100) + '%';
-
-  const sc = dayScore(today);
-  $('dbScore').textContent = sc ? sc.score : '—';
-  $('dbScoreSub').textContent = sc ? 'productivity score' : 'nothing to score yet';
-
   const open = tasks.items.filter(t => !t.done && t.due && t.due <= today);
   const doneToday = tasks.items.filter(t => t.done && dayKey(t.done) === today);
-  $('dbTasks').textContent = `${doneToday.length}/${doneToday.length + open.length}`;
-  $('dbTasksSub').textContent = open.length ? `${open.length} still due` : (doneToday.length ? 'all done' : 'nothing due');
-
+  const total = doneToday.length + open.length;
   const night = sleepEntry(today);
-  const nightMin = night ? sleepMinutes(night) : 0;
-  $('dbSleep').textContent = night ? fmtSleep(nightMin) : '—';
-  $('dbSleepSub').textContent = night ? `${fmtTimeOfDay(night.bed)} – ${fmtTimeOfDay(night.wake)}` : 'last night not logged';
+  const sc = dayScore(today);
+  const go = (id, text, tab, title) => {
+    const b = el('button', null, text);
+    b.type = 'button'; b.id = id;
+    if (title) b.title = title;
+    b.addEventListener('click', () => showTab(tab));
+    return b;
+  };
+  const sum = $('daySum');
+  sum.textContent = '';
+  sum.append('You’ve focused for ', go('dbFocus', fmtDuration(Math.round(d.focus / 60)), 'timer'), ` of your ${fmtDuration(focusGoalMin)}${!total ? '' : night ? ', finished ' : ' and finished '}`);
+  if (total) sum.append(go('dbTasks', `${doneToday.length} of ${total} task${total === 1 ? '' : 's'}`, 'tasks', open.length ? `${open.length} still due` : ''));
+  if (night) sum.append(total ? ', and slept ' : ' and slept ', go('dbSleep', fmtSleep(sleepMinutes(night)), 'sleep', `${fmtTimeOfDay(night.bed)} – ${fmtTimeOfDay(night.wake)}`), '.');
+  else sum.append('. ', go('dbSleep', 'Last night’s sleep', 'sleep'), ' isn’t logged yet.');
+  if (!total) sum.append(' You have ', go('dbTasks', 'no tasks', 'tasks'), ' due.');
+  if (sc) sum.append(' Today’s score is ', go('dbScore', String(sc.score), 'calendar', 'Productivity score out of 100'), '.');
 
   // ---------------- focus, past 7 days
   const focusRows = days.map(k => {
     const m = Math.round(peekDay(k).focus / 60);
-    return { label: dashDayLabel(k), today: k === today, value: m, cls: m && m >= focusGoalMin ? 'good' : '', tip: m ? fmtDuration(m) : 'no focus' };   // goal met: green
+    return { label: dashDayLabel(k), today: k === today, value: m, cls: m && m >= focusGoalMin ? 'good' : '', tip: m ? fmtDuration(m) : 'no focus' };   // goal met: olive
   });
   const focusMax = Math.max(focusGoalMin, ...focusRows.map(r => r.value));
   dashBars($('dbFocusChart'), focusRows, { max: focusMax, ref: focusGoalMin });   // no "goal" label: a tall bar covered it
@@ -356,6 +414,7 @@ function planLayout(list) {
 }
 
 function renderPlan(openTasks) {
+  renderNow();   // the headline follows the plan
   const list = planBlocks(planDayKey());
   const cal = $('plCal');
 
@@ -461,9 +520,9 @@ function planNowLine() {
   line.style.top = n / 60 * PLAN_HOUR_PX + 'px';
   line.firstChild.textContent = fmtTimeOfDay(minToHHMM(n));
   // the hour label right under the now label would peek out behind it
-  document.querySelectorAll('#plCal .pl-hlabel').forEach((l, h) => { l.style.visibility = Math.abs(h * 60 - n) < 16 ? 'hidden' : ''; });
+  document.querySelectorAll('#plCal .pl-hlabel').forEach((l, h) => { l.style.visibility = Math.abs(h * 60 - n) < 24 ? 'hidden' : ''; });
 }
-setInterval(() => { if (!$('todayView').hidden) planNowLine(); }, 30e3);
+setInterval(() => { if (!$('todayView').hidden) { planNowLine(); renderNow(); } }, 30e3);
 
 $('plForm').addEventListener('submit', e => {
   e.preventDefault();

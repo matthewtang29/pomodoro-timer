@@ -7,14 +7,17 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/pomodoro-timer/icons/icon.svg?v=4" type="image/svg+xml">
 <style>
-  :root { --bg: #fafaf7; --text: #1d1f1d; --muted: #5f635e; --btn: #1d1f1d; --btn-text: #fafaf7; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #151715; --text: #ecece8; --muted: #a9ada6; --btn: #9cc7a3; --btn-text: #132015; } }
+  @font-face { font-family: "Gabarito"; src: url(/pomodoro-timer/fonts/gabarito.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
+  @font-face { font-family: "Instrument Sans"; src: url(/pomodoro-timer/fonts/instrument-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+  :root { --bg: #eff0ea; --text: #2c3316; --muted: #50572f; --btn: #8e1022; --btn-text: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1c2212; --text: #eceedd; --muted: #a7ad8d; --btn: #b3202f; --btn-text: #fff; } }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
-         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; padding: 0 16px; }
+         font: 16px/1.6 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; padding: 0 16px; }
   svg { width: 72px; height: 72px; color: var(--text); }
+  h1, h2 { font-family: "Gabarito", system-ui, sans-serif; letter-spacing: -.02em; }
   h1 { font-size: 28px; margin: 16px 0 4px; }
   p { color: var(--muted); margin: 0 0 24px; }
-  a { display: inline-block; background: var(--btn); color: var(--btn-text); text-decoration: none; padding: 10px 18px; border-radius: 10px; font-weight: 600; }
+  a { display: inline-block; background: var(--btn); color: var(--btn-text); text-decoration: none; padding: 10px 18px; border-radius: 22px; font-weight: 600; }
 </style>
 </head>
 <body>
