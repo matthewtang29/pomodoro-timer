@@ -244,7 +244,7 @@ const Recap = (() => {
   let pen = null;
   function textWidth(word) {
     if (!pen) pen = document.createElement('canvas').getContext('2d');
-    pen.font = '600 100px "Inter", system-ui, sans-serif';
+    pen.font = '600 100px "Gabarito", system-ui, sans-serif';
     return pen.measureText(word).width / 100;
   }
 
@@ -382,7 +382,7 @@ const Recap = (() => {
   }
   function cardFoot() {
     const foot = el('div', 'rc-foot');
-    foot.append(button('primary', 'Close', close));
+    foot.append(button('solid', 'Close', close));
     return foot;
   }
 
@@ -548,7 +548,7 @@ const Recap = (() => {
 
   // ---------------------------------------------------------------- ways in
   const today = button('small rc-open', 'Weekly recap', () => open());   // Today page, computer
-  document.querySelector('#todayView .page-head').append(today);
+  $('dashDate').after(today);
   const browse = button('br-row', null, () => open());                   // More page, phone
   browse.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8.5 16v-3.5M12 16V8.5M15.5 16v-5"/></svg>';
   browse.append(el('span', null, 'Weekly recap'));

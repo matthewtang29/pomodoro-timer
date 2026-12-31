@@ -110,7 +110,8 @@ sync-tests.html,
 video-tests.html                Test pages (see Tests)
 hotkeys/                        Windows global hotkeys (install-hotkeys.ps1)
 icons/                          App icons and robot mascots (icons/bots/)
-fonts/                          Inter (SIL Open Font License), stored locally so the app works offline
+fonts/                          Gabarito and Instrument Sans, stored locally so the app works offline (both SIL Open Font License 1.1; the licences are next to them)
+art/                            branch-shadow.webp: the branch shadow behind every page, drawn for this app
 cloud/                          Firebase rules and cloud function that sends timer alerts (see cloud/SETUP.md)
 Pomodoro_Timer_Code.ino         Arduino timer sketch (USB protocol in its header comment)
 privacy.html, terms.html        Privacy policy and terms

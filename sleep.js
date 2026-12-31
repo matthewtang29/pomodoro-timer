@@ -83,7 +83,7 @@ function loadSleepEditor(k) {
 function nightLabel(k) {
   const wake = keyToDate(k), bed = keyToDate(shiftKey(k, -1));
   const f = d => d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-  return `Night of ${f(bed)} → ${f(wake)}`;
+  return `Night of ${f(bed)} to ${f(wake)}`;
 }
 function paintSleepEditor() {
   const min = sleepMinutes({ bed: $('sBed').value, wake: $('sWake').value });
