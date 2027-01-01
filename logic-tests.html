@@ -266,31 +266,55 @@
       eq('nothing planned and no total: 0%, not NaN', pcts(shares([line('none', 0, 'once')], 0)), ['0%']);
       eq('no lines at all', shares([], 0), { planned: 0, of: 'plan', rows: [] });
 
+      // the slices
+      const pieces = (list, total) => g(`(() => { const l = ${JSON.stringify(list)}; return pnPieSlices(pnShares(l, { total: ${total}, weeks: 10, months: 4 }), ${total}); })()`);
+      const round = l => l.map(x => [x.id, Math.round(x.from * 1000) / 1000, Math.round(x.to * 1000) / 1000]);
+      eq('slices in row order, $0 skipped, then what is left', round(pieces(plan, 1000)), [['rent', 0, .4], ['food', .4, .6], ['trip', .6, .65], ['left', .65, 1]]);
+      eq('  numbered like the rows', pieces([plan[3], plan[0]], 1000).map(x => x.n), [2, undefined]);
+      eq('over budget: shares of the plan, no "left"', round(pieces([line('a', 300, 'once'), line('b', 100, 'once')], 200)), [['a', 0, .75], ['b', .75, 1]]);
+      eq('spent exactly: no "left"', round(pieces([line('a', 200, 'once')], 200)), [['a', 0, 1]]);
+      eq('nothing planned: no slices, or all of it left', [pieces([line('a', 0, 'once')], 0), pieces([], 0), round(pieces([line('a', 0, 'once')], 50))], [[], [], [['left', 0, 1]]]);
+      const many = pieces([line('big', 5000, 'once'), ...Array.from({ length: 11 }, (_, i) => line('s' + i, 1, 'once'))], 10000);
+      ok('12 lines with 11 tiny ones: every slice can be seen, and they fill the circle', many.length === 13 && many.every(x => x.to - x.from > .011) && Math.abs(many[12].to - 1) < 1e-9, round(many));
+
       // on the page
       g(`planning.items = {}; pnGo({ year: 2031, season: 'winter', tab: 'budget' }); pnSetTerm('total', 1000);
          pnAdd('budget', { name: 'Rent', amount: 100, every: 'month' }); pnAdd('budget', { name: 'Trip', amount: 50, every: 'once' }); showTab('planning'); renderPlanning()`);
       const row = n => $('pnBody').querySelectorAll('.pn-line')[n];
-      const shown = n => [row(n).querySelector('.pn-pct').textContent, row(n).querySelector('.pn-share i').style.width, row(n).querySelector('.pn-share').getAttribute('aria-label')];
+      const shown = n => [row(n).querySelector('.pn-pct').textContent, row(n).querySelector('.pn-pct').getAttribute('aria-label')];
+      const pie = () => $('pnBody').querySelector('.pn-pie');
+      const said = () => pie().getAttribute('aria-label');
       const type = (box, v) => { box.value = v; box.dispatchEvent(new w.Event('input', { bubbles: true })); };
-      eq('each row has its percentage, line and label', [shown(0), shown(1)], [['40%', '40%', 'Rent: 40% of your total budget'], ['5%', '5%', 'Trip: 5% of your total budget']]);
+      eq('each row has its percentage, and says what it is a share of', [shown(0), shown(1)], [['40%', '40% of your total budget'], ['5%', '5% of your total budget']]);
+      eq('the numbers on the rows are the numbers on the slices', [[row(0), row(1)].map(x => x.querySelector('.pn-key').textContent), [...pie().querySelectorAll('.pn-num')].map(x => x.textContent)], [['1', '2'], ['1', '2']]);
+      eq('the pie in words', said(), 'Pie chart of your total budget: Rent 40%, Trip 5%, left 55%');
+      eq('the "Left" row', row(2).textContent, 'Left$55055%');
+      row(0).dispatchEvent(new w.Event('pointerenter'));
+      eq('pointing at a row marks its slice only', [...pie().querySelectorAll('.pn-slice')].map(x => x.classList.contains('on')), [true, false]);
+      row(0).dispatchEvent(new w.Event('pointerleave'));
       const box = row(1).querySelector('.pn-money input');
       box.focus(); type(box, '2500'); box.setSelectionRange(2, 2);
       type(box, '250');
       box.setSelectionRange(2, 2);
-      eq('typing an amount updates its line', shown(1), ['25%', '25%', 'Trip: 25% of your total budget']);
+      eq('typing an amount updates its percentage and the pie', [shown(1)[0], said()], ['25%', 'Pie chart of your total budget: Rent 40%, Trip 25%, left 35%']);
       ok('  in the same box, with the cursor kept', box.isConnected && $('pnBody').contains(box) && box.selectionStart === 2, box.selectionStart);
       const every = row(0).querySelector('.pn-every');
       every.value = 'once'; every.dispatchEvent(new w.Event('change'));
       eq('so does how often', shown(0)[0], '10%');
       const total = $('pnBody').querySelector('.pn-sum input');
       type(total, '200');
-      eq('a smaller total: past 100% the line stays full', shown(1).slice(0, 2), ['125%', '100%']);
-      ok('  and the top bar shows the part over budget', !$('pnBody').querySelector('.pn-past').hidden);
+      eq('a smaller total: the rows keep their true share of the budget', [shown(0)[1], shown(1)[1]], ['50% of your total budget', '125% of your total budget']);
+      eq('  the pie is the plan, and says how much over', said(), 'Pie chart of what is planned: Rent 29%, Trip 71%. $150 over your budget');
+      ok('  so does the note, in words', /^This plan is \$150 over your budget\./.test($('pnBody').querySelector('.pn-note').textContent));
+      ok('  and there is no "Left" row', row(2).hidden);
       type(total, '');
-      eq('no total: shares of what is planned', shown(1)[2], 'Trip: 71% of what is planned');
+      eq('no total: shares of what is planned', shown(1)[1], '71% of what is planned');
       ok('  and the note says so', /share of what you have planned/.test($('pnBody').querySelector('.pn-note').textContent));
       type(row(1).querySelector('.pn-money input'), '0');
-      ok('a $0 line has no fill', row(1).querySelector('.pn-share i').hidden);
+      eq('a $0 line has no slice, and one line on its own is a whole circle', [...pie().querySelectorAll('.pn-slice')].map(x => x.tagName), ['circle']);
+      ok('  its number is an outline', row(1).querySelector('.pn-key').classList.contains('none'));
+      type(row(0).querySelector('.pn-money input'), '0');
+      eq('all $0: an empty pie that says so', [pie().querySelectorAll('.pn-slice').length, said()], [0, 'Pie chart: nothing planned yet']);
       box.blur();   // an open text box keeps the weekly recap away, tested below
       g("planning.items = {}; savePlanning()");
     }

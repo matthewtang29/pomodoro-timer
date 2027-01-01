@@ -1315,26 +1315,43 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* budget */
 .pn-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .pn-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.pn-stat > span { font-size: 12.5px; color: var(--muted); }
+.pn-stat > span { font-size: 13px; color: var(--muted); }
 .pn-stat > b, .pn-stat .pn-money, .pn-stat .pn-money input[type="text"] { font-size: 26px; font-weight: 600; letter-spacing: -.02em; line-height: 38px; font-variant-numeric: tabular-nums; }
 .pn-stat .pn-money { height: 40px; margin-left: -9px; padding: 0 8px; border-color: transparent; background: none; color: var(--text); }
 .pn-stat .pn-money:hover { background: var(--hover); }
 .pn-stat .pn-money input[type="text"] { width: 100%; }
 .pn-stat b.over { color: var(--down); }
-.pn-meter { position: relative; display: flex; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
-.pn-meter i { flex: 0 1 auto; min-width: 3px; height: 100%; background: var(--accent); transition: width .2s; }
-.pn-meter i:not([hidden]) ~ i { min-width: 5px; border-left: 2px solid var(--bg); }   /* a gap between categories */
-.pn-meter .pn-past { position: absolute; inset: 0 0 0 auto; border-left: 2px solid var(--bg); background: var(--down); }
-.pn-line { display: grid; grid-template-columns: minmax(0, 1fr) auto 118px 84px 48px 28px; align-items: center; gap: 8px 10px; padding: 10px 0 0; }
-.pn-line .pn-name { margin-left: -6px; }
+/* the pie beside its rows: one olive for every slice, told apart by the gaps and by each row's number */
+.pn-split { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; align-items: start; margin-top: 6px; }
+.pn-fig { position: sticky; top: 20px; display: flex; flex-direction: column; gap: 10px; }
+.pn-note strong { color: var(--text); font-weight: 650; }
+.pn-pie { display: block; flex: none; width: 276px; height: 276px; margin: -14px 0 -6px -26px; }   /* the circle, not the room for numbers around it, lines up with the page */
+.pn-pie text { font-size: 15px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.pn-pale { fill: var(--track); stroke: var(--s2); stroke-width: 1.5; }
+.pn-slice { fill: var(--accent); }
+.pn-cut { stroke: var(--bg); stroke-width: 2.5; pointer-events: none; }
+.pn-num { fill: var(--accent-text); }
+.pn-num.out, .pn-pleft { fill: var(--text); }
+.pn-lead { stroke: var(--muted); stroke-width: 1; }
+.pn-slice.on { fill: var(--text); }
+.pn-num.on { fill: var(--bg); }
+.pn-key { display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--accent-text); font-size: 13px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.pn-key.none { background: none; color: var(--muted); border-color: var(--s2); }   /* $0: no slice */
+.pn-key.pale { background: var(--track); border-color: var(--s2); }
+.pn-line.on .pn-key:not(.none) { background: var(--text); border-color: var(--text); color: var(--bg); }
+@media (forced-colors: active) { .pn-pie, .pn-key { forced-color-adjust: none; } }
+.pn-line { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 112px 76px 42px 28px; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line-2); }
+.pn-rest .pn-name { grid-column: 2 / 5; padding-left: 7px; font-size: 14.5px; }
+.pn-line .pn-every { width: 100%; }
 .pn-pct { text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* the line under a category: its share, on the same scale as the bar at the top */
-.pn-share { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
-.pn-share i { display: block; min-width: 4px; height: 100%; border-radius: 2px; background: var(--accent); transition: width .2s; }
-@media (forced-colors: active) { .pn-meter, .pn-share { forced-color-adjust: none; } }
 .pn-ltotal { text-align: right; font-size: 14.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pn-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px; color: var(--muted); }
 .pn-dates label { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (max-width: 1080px) {   /* no room beside the rows: the pie goes above them */
+  .pn-split { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pn-fig { position: static; flex-direction: row; align-items: center; gap: 12px; }
+}
 
 /* checklists */
 .pn-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; align-items: start; }
@@ -1524,14 +1541,20 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .pn-tabs button { font-size: 15px; height: 42px; }
   .pn-sum { gap: 10px; }
   .pn-stat > b, .pn-stat .pn-money, .pn-stat .pn-money input[type="text"] { font-size: 21px; }
-  .pn-line { grid-template-columns: minmax(0, 1fr) 82px 82px; gap: 6px 8px; padding: 10px 0 0; }
-  .pn-line .pn-name { grid-column: 1; grid-row: 1; }
-  .pn-line .pn-ltotal { grid-column: 2; grid-row: 1; text-align: left; }
-  .pn-line .pn-pct { grid-column: 3; grid-row: 1; justify-self: start; }
-  .pn-line .pn-del { grid-column: 3; grid-row: 1; justify-self: end; }
-  .pn-line .pn-money { grid-column: 1; grid-row: 2; justify-self: start; }
-  .pn-line .pn-every { grid-column: 2 / 4; grid-row: 2; }
-  .pn-line .pn-share { grid-row: 3; margin-top: 4px; }
+  .pn-stat > span, .pn-fig .pn-note, .pn-body > .pn-note, .pn-dates { font-size: 14px; }
+  .pn-fig { flex-direction: column; gap: 6px; }
+  .pn-pie { margin: -8px auto 0; }
+  .pn-fig .pn-note { align-self: stretch; }
+  .pn-line { grid-template-columns: 24px minmax(0, 1fr) auto 44px 44px; gap: 4px 8px; padding: 8px 0 12px; }
+  .pn-line .pn-name { grid-column: 2; grid-row: 1; padding-block: 11px; }
+  .pn-line .pn-ltotal { grid-column: 3; grid-row: 1; }
+  .pn-line .pn-pct { grid-column: 4; grid-row: 1; font-size: 14px; }
+  .pn-line .pn-del { grid-column: 5; grid-row: 1; width: 44px; height: 44px; }
+  .pn-line .pn-money { grid-column: 2; grid-row: 2; justify-self: start; height: 44px; }
+  .pn-line .pn-every { grid-column: 3 / 6; grid-row: 2; height: 44px; width: 148px; justify-self: end; }
+  .pn-rest { padding-block: 0; }
+  .pn-key { font-size: 14px; }
+  .pn-empty-btns button { height: 44px; font-size: 14px; }
   .pn-groups { grid-template-columns: minmax(0, 1fr); }
   .pn-add { flex-wrap: wrap; }
   .pn-add .pn-addin { flex: 1 1 calc(100% - 40px); }
