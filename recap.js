@@ -548,7 +548,7 @@ const Recap = (() => {
 
   // ---------------------------------------------------------------- ways in
   const today = button('small rc-open', 'Weekly recap', () => open());   // Today page, computer
-  $('dashDate').after(today);
+  document.querySelector('#todayView .page-head').append(today);
   const browse = button('br-row', null, () => open());                   // More page, phone
   browse.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8.5 16v-3.5M12 16V8.5M15.5 16v-5"/></svg>';
   browse.append(el('span', null, 'Weekly recap'));

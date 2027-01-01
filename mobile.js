@@ -68,12 +68,12 @@ function openTaskSheet(id) {
   const form = taskEditor(t, close, false);
   const tools = el('div', 'ts-tools');
   if (!t.done) {
-    const focus = el('button', 'small', 'Start focus');
+    const focus = el('button', 'small', '▶ Start focus');
     focus.type = 'button';
     focus.addEventListener('click', () => { close(); setCurrentTask(id); showTab('timer'); });
     tools.append(focus);
   }
-  const done = el('button', 'small', t.done ? 'Mark not done' : 'Complete');
+  const done = el('button', 'small', t.done ? 'Mark not done' : '✓ Complete');
   done.type = 'button';
   done.addEventListener('click', () => { close(); setTaskDone(id, !t.done); });
   tools.append(done);

@@ -1,7 +1,7 @@
 // ================================================================= CALENDAR
 // Two views: Month and Year (twelve small months).
 // Month view: each day shows its day rating and productivity score as plain numbers and
-// the tasks due that day. Every cell is the same size; starred days get an outline.
+// the tasks due that day. Every cell is the same size; starred days get a green outline.
 // Clicking a day opens its details (all its tasks) below the grid.
 
 let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
@@ -40,7 +40,7 @@ function setCalView(v) {
 
 // ----------------------------------------------------------------- year view
 // Twelve small months in a 3-wide grid (Jan-Mar, Apr-Jun, ...). Today is a filled circle,
-// starred days get a ring, days with open tasks due get a dot. Clicking a day or a
+// starred days get a green ring, days with open tasks due get a dot. Clicking a day or a
 // month name opens that month.
 const DOW1 = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -107,7 +107,7 @@ function fitCalYear() {
   const room = window.innerHeight - box.getBoundingClientRect().top - 16;
   let d = Math.min(28, Math.floor(colW / 7));
   box.style.setProperty('--cyd', d + 'px');
-  while (d > 18 && box.scrollHeight > room) {
+  while (d > 12 && box.scrollHeight > room) {
     d -= 1;
     box.style.setProperty('--cyd', d + 'px');
   }
@@ -156,7 +156,7 @@ function renderCalMonth() {
     }
     top.append(badges);
     cell.append(top);
-    // important (starred) days: an outline, whatever the calendar shows
+    // important (starred) days: a green outline, whatever the calendar shows
     const jx = typeof journalEntry === 'function' ? journalEntry(k) : null;
     const imp = typeof isImportant === 'function' && isImportant(jx);
     if (imp) cell.classList.add('important');

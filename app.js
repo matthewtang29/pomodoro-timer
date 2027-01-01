@@ -291,8 +291,8 @@ const PHASES = {
   GETREADY:     { label: 'Get ready',        tone: 'focus' },
   FOCUS:        { label: 'Focusing',         tone: 'focus' },
   REST:         { label: 'Break',            tone: 'rest' },
-  PAUSED_FOCUS: { label: 'Paused, focus',   tone: 'paused' },
-  PAUSED_REST:  { label: 'Paused, break',   tone: 'paused' },
+  PAUSED_FOCUS: { label: 'Paused · focus',   tone: 'paused' },
+  PAUSED_REST:  { label: 'Paused · break',   tone: 'paused' },
   FOCUS_DONE:   { label: 'Focus complete',   tone: 'rest' },
   CHECKPOINT:   { label: 'Break over',       tone: 'idle' },
   CONTINUE:     { label: 'Cycle complete',   tone: 'idle' },
@@ -369,7 +369,7 @@ function render() {
   const phase = ready ? (PHASES[st] || { label: st, tone: 'idle' }) : null;
   $('card').dataset.phase = phase ? phase.tone : 'idle';
   // "Focus · cycle 2 of 4" while a block runs
-  const cyc = ready && status.cycles > 0 ? `, cycle ${status.cycle} of ${status.cycles}` : ready ? `, cycle ${status.cycle}` : '';
+  const cyc = ready && status.cycles > 0 ? ` · cycle ${status.cycle} of ${status.cycles}` : ready ? ` · cycle ${status.cycle}` : '';
   const phaseText = !ready ? 'Connecting'
     : st === 'FOCUS' ? 'Focus' + cyc
     : st === 'REST' ? 'Break' + cyc
@@ -392,12 +392,12 @@ function render() {
 
   let sub = '';
   if (!ready) sub = 'Restarting the timer…';
-  else if (IDLE.includes(st)) sub = `${fmtDuration(s.focus)} focus, then ${fmtDuration(s.brk)} break`;
+  else if (IDLE.includes(st)) sub = `${fmtDuration(s.focus)} focus · ${fmtDuration(s.brk)} break`;
   else if (st === 'FOCUS_DONE') sub = 'Break starts in a moment';
   else if (st === 'FOCUS' || st === 'PAUSED_FOCUS') {
     const last = status.cycles > 0 && status.cycle >= status.cycles;
-    sub = last ? 'Last focus block' : `${status.break} min break next`;
-  } else if (st === 'REST' || st === 'PAUSED_REST') sub = `${status.focus} min focus next`;
+    sub = last ? 'Last focus block' : `Break next · ${status.break} min`;
+  } else if (st === 'REST' || st === 'PAUSED_REST') sub = `Focus next · ${status.focus} min`;
   else sub = status.cycles > 0 ? `Cycle ${status.cycle} of ${status.cycles}` : `Cycle ${status.cycle} · auto mode`;
   // the sidebar pill no longer says "Synced session" (it's about the board now), so say it here
   if (shared && !BOARD_RUNS_TIMER) sub = 'From another device · ' + sub;
@@ -415,7 +415,6 @@ function render() {
   const running = ready && !IDLE.includes(st) && st !== 'CONTINUE';
   document.title = running ? `${fmtClock(secs)} · ${phase.label} — Pomegranate` : 'Pomegranate';
   if (typeof renderTimerTask === 'function') renderTimerTask();
-  if (typeof renderNow === 'function') renderNow();   // Today's clock and headline (dashboard.js)
   if (typeof Notify !== 'undefined') Notify.update(status);
 }
 
@@ -458,7 +457,7 @@ function segClockSvg(text) {
     x += W + GAP;
   }
   const w = Math.max(1, x - GAP) + 6;   // + room for the slant
-  return `<svg viewBox="-3 0 ${w} ${H}" preserveAspectRatio="xMinYMid" aria-hidden="true"><g transform="skewX(-6) translate(${H * .105} 0)">${parts}</g></svg>`;
+  return `<svg viewBox="-3 0 ${w} ${H}" aria-hidden="true"><g transform="skewX(-6) translate(${H * .105} 0)">${parts}</g></svg>`;
 }
 
 // Show text ("24:58", or "5" while getting ready) on el as alarm-clock digits

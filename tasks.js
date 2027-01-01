@@ -725,7 +725,7 @@ function taskRow(t, opts = {}) {
 
   const actions = el('div', 't-actions');
   if (!t.done) {
-    const focus = el('button', 't-focus', 'Focus');
+    const focus = el('button', 't-focus', '▶ Focus');
     focus.type = 'button';
     focus.title = 'Work on this with the timer';
     focus.addEventListener('click', () => { setCurrentTask(t.id); showTab('timer'); });
