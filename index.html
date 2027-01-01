@@ -89,6 +89,9 @@
       <button role="tab" id="tabSleep" data-tab="sleep" aria-selected="false" aria-controls="sleepView">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 1 1 9.5 4.5a6 6 0 0 0 10 10z"/></svg><span>Sleep</span>
       </button>
+      <button role="tab" id="tabChat" data-tab="chat" aria-selected="false" aria-controls="chatView">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7.5L7 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/></svg><span>Chat</span>
+      </button>
     </div>
 
     <div class="side-projects" id="sideProjectsWrap" hidden>
@@ -609,6 +612,47 @@
     </section>
   </div>
 
+  <!-- ============================== CHAT (computers) ============================== -->
+  <div id="chatView" class="view wide chat" role="tabpanel" aria-labelledby="tabChat" hidden>
+    <div class="ch-talk">
+      <div id="chatOff" hidden>
+        <h2 class="ch-big">Ask about your tasks</h2>
+        <p class="ch-lead">Or say what to change, and approve it before it happens. The chat uses a free AI that runs on this computer, so it costs nothing, works offline and sends nothing to the internet.</p>
+        <button type="button" class="primary ch-go" id="chatOn">Turn on the chat</button>
+        <p class="ch-lead ch-need">It needs Ollama, a free program, on this computer. <a data-chatguide target="_blank" rel="noopener">Setup guide</a></p>
+      </div>
+      <div id="chatStart" hidden>
+        <h2 class="ch-big">What do you need?</h2>
+        <p class="ch-lead">Ask about your tasks, plans, focus time or habits, or say what to change. You approve every change first.</p>
+        <div class="ch-try" id="chatTry"></div>
+      </div>
+      <header class="page-head" id="chatTop" hidden>
+        <div class="ph-text"><h2>Chat</h2></div>
+        <button type="button" class="soft" id="chatNew">New chat</button>
+      </header>
+      <div class="ch-log" id="chatLog" role="log" aria-label="Conversation" hidden></div>
+      <p class="ch-doing" id="chatDoing" role="status" hidden><i aria-hidden="true"></i><span id="chatDoingText"></span></p>
+      <div class="ch-error" id="chatError" role="alert" hidden></div>
+      <div class="ch-put">
+        <div class="ch-halt" id="chatHalt" role="status" hidden>
+          <div><b id="chatHaltTitle"></b><p><span id="chatHaltText"></span> <a data-chatguide target="_blank" rel="noopener">Setup guide</a></p></div>
+          <button type="button" class="primary" id="chatRetry">Try again</button>
+        </div>
+        <form class="ch-box" id="chatForm" autocomplete="off" hidden>
+          <input id="chatInput" aria-label="Message" maxlength="4000">
+          <button type="submit" id="chatSend" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><i aria-hidden="true"></i></button>
+        </form>
+      </div>
+    </div>
+    <aside class="ch-reads" id="chatReads" aria-label="What it can read" hidden>
+      <h3>What it can read</h3>
+      <p>Your tasks, plans, projects, focus time and habits. The AI runs on this computer and nothing is sent to the internet.</p>
+      <div id="chatSwitches"></div>
+      <p>Turning one off also starts a new chat.</p>
+      <button type="button" class="link-btn" id="chatTurnOff">Turn off the chat</button>
+    </aside>
+  </div>
+
   <!-- ============================== MORE (phones) ============================== -->
   <div id="browseView" class="view" hidden>
     <header class="page-head">
@@ -702,6 +746,8 @@
 <script src="minitimer.js?v=2027.01.01a"></script>
 <script src="mobile.js?v=2027.01.01a"></script>
 <script src="recap.js?v=2027.01.01a"></script>
+<script src="chat.js?v=2027.01.01a"></script>
+<script src="chatpage.js?v=2027.01.01a"></script>
 <script src="main.js?v=2027.01.01a"></script>
 </body>
 </html>

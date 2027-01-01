@@ -1,0 +1,7 @@
+# The AI model behind the chat (chat.js). Make it with: ollama create pomegranate-chat -f chat.Modelfile
+# To try another model, change FROM and run that again. It has to support tools.
+FROM qwen3.5:4b-q4_K_M
+# room for the instructions, the task list and a conversation (the default, 4096, is too short)
+PARAMETER num_ctx 16384
+# steady answers rather than inventive ones
+PARAMETER temperature 0.2
