@@ -242,8 +242,17 @@
     ok('off to begin with', !Chat.switchOn('journal') && !Chat.switchOn('budget'));
     ok('journal refused while off', /switched off/.test(await read('read_journal', { from: '2026-06-16', to: '2026-06-16' })) && !/SECRET/.test(sent.map(s => s.text).join('')));
     ok('budget refused while off', /switched off/.test(await read('read_budget', { term: '2026-spring' })) && !/SECRET/.test(sent.map(s => s.text).join('')));
+    ok('ratings refused while off', /switched off/.test(await read('read_ratings', { from: '2026-06-16', to: '2026-06-16' })));
     Chat.setSwitch('journal', true);
     eq('journal once on', (await read('read_journal', { from: '2026-06-15', to: '2026-06-16' })).entries, [{ day: '2026-06-16', rating_out_of_10: '7', text: 'SECRET-DIARY words' }]);
+    g("journal.entries['2026-05-20'] = { rating: 4, ratingHigh: 8, moods: ['calm'], updated: 1 }; journal.entries['2026-06-02'] = { rating: 9, text: 'x', updated: 1 }; journal.entries['2026-06-05'] = { rating: 3, updated: 1 }; journal.entries['2026-06-07'] = { rating: 9, updated: 1 }; journal.entries['2026-06-08'] = { text: 'SECRET-DIARY unrated', updated: 1 }");
+    const rt = await read('read_ratings', { from: '2026-05-18', to: '2026-06-17' });
+    eq('ratings: the app finds the highest, lowest and average', [rt.rated_days, rt.highest, rt.lowest, rt.average], [5, { rating_out_of_10: '9', number_of_days: 2, days: ['Tue 2026-06-02', 'Sun 2026-06-07'] }, { rating_out_of_10: '3', number_of_days: 1, days: ['Fri 2026-06-05'] }, 6.8]);
+    eq('  each day, a range as a range, with moods', rt.each_day[0], '2026-05-20, 4–8, calm');
+    ok('  and never what was written', !/SECRET|DIARY/.test(JSON.stringify(rt)));
+    ok('  a whole year fits', (await read('read_ratings', { from: '2025-06-18', to: '2026-06-17' })).rated_days === 5);
+    eq('  none rated', (await read('read_ratings', { from: '2026-01-01', to: '2026-01-02' })).rated_days, 0);
+    g("['2026-05-20', '2026-06-02', '2026-06-05', '2026-06-07', '2026-06-08'].forEach(k => delete journal.entries[k])");
     ok('  the budget stays off', /switched off/.test(await read('read_budget', { term: '2026-spring' })));
     await read('read_journal', { from: '2026-06-16', to: '2026-06-16' });
     Chat.setSwitch('journal', false);
