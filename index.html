@@ -17,19 +17,25 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Pomegranate's focus timer next to its habit tracker">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#eff0ea">
+<meta name="theme-color" content="#dfe0df">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg?v=4" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=4">
 <link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2027.01.02">
+<link rel="stylesheet" href="style.css?v=2027.01.03">
 <script>
   // Apply the saved theme before the page draws, so there's no flash of the default colors
   (function () {
     try {
       var t = JSON.parse(localStorage.getItem('pomodoro-theme') || '{}');
       if (t.mode === 'light' || t.mode === 'dark') document.documentElement.dataset.theme = t.mode;
+      // the browser's own bar, and the picture of the light, for that theme (theme.js keeps the bar right from then on)
+      var dark = t.mode === 'dark' || (t.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      if (dark) document.querySelector('meta[name="theme-color"]').content = '#242728';
+      var light = document.createElement('link');
+      light.rel = 'preload'; light.as = 'image'; light.href = dark ? 'art/window-night.webp' : 'art/window-day.webp';
+      document.head.appendChild(light);
     } catch (e) {}
     // ./?popup=add is the small "Add a task" window the global Ctrl+Space hotkey opens
     // (hotkeys/quickadd-hotkey.pyw): only the quick-add box shows. The hotkey finds the
@@ -50,7 +56,7 @@
 <body>
 <!-- the strip beside the window buttons when the app's own title bar is off (style.css): drags the window -->
 <div class="title-drag" aria-hidden="true"></div>
-<!-- the shadow of a pomegranate branch on the wall (style.css) -->
+<!-- the light from a window on the wall behind everything (style.css) -->
 <div class="shade" aria-hidden="true"></div>
 <div class="app">
 
@@ -720,34 +726,34 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="boardsync.js?v=2027.01.02"></script>
-<script src="claudestatus.js?v=2027.01.02"></script>
-<script src="app.js?v=2027.01.02"></script>
-<script src="localtimer.js?v=2027.01.02"></script>
-<script src="notify.js?v=2027.01.02"></script>
-<script src="score.js?v=2027.01.02"></script>
-<script src="analytics.js?v=2027.01.02"></script>
-<script src="tasks.js?v=2027.01.02"></script>
-<script src="calendar.js?v=2027.01.02"></script>
-<script src="planning.js?v=2027.01.02"></script>
-<script src="timelinemove.js?v=2027.01.02"></script>
-<script src="journal.js?v=2027.01.02"></script>
-<script src="journalvideo.js?v=2027.01.02"></script>
-<script src="habits.js?v=2027.01.02"></script>
-<script src="sleep.js?v=2027.01.02"></script>
-<script src="dashboard.js?v=2027.01.02"></script>
-<script src="points.js?v=2027.01.02"></script>
-<script src="phonewidget.js?v=2027.01.02"></script>
-<script src="sync.js?v=2027.01.02"></script>
-<script src="livesync.js?v=2027.01.02"></script>
-<script src="push.js?v=2027.01.02"></script>
-<script src="theme.js?v=2027.01.02"></script>
-<script src="shortcuts.js?v=2027.01.02"></script>
-<script src="minitimer.js?v=2027.01.02"></script>
-<script src="mobile.js?v=2027.01.02"></script>
-<script src="recap.js?v=2027.01.02"></script>
-<script src="chat.js?v=2027.01.02"></script>
-<script src="chatpage.js?v=2027.01.02"></script>
-<script src="main.js?v=2027.01.02"></script>
+<script src="boardsync.js?v=2027.01.03"></script>
+<script src="claudestatus.js?v=2027.01.03"></script>
+<script src="app.js?v=2027.01.03"></script>
+<script src="localtimer.js?v=2027.01.03"></script>
+<script src="notify.js?v=2027.01.03"></script>
+<script src="score.js?v=2027.01.03"></script>
+<script src="analytics.js?v=2027.01.03"></script>
+<script src="tasks.js?v=2027.01.03"></script>
+<script src="calendar.js?v=2027.01.03"></script>
+<script src="planning.js?v=2027.01.03"></script>
+<script src="timelinemove.js?v=2027.01.03"></script>
+<script src="journal.js?v=2027.01.03"></script>
+<script src="journalvideo.js?v=2027.01.03"></script>
+<script src="habits.js?v=2027.01.03"></script>
+<script src="sleep.js?v=2027.01.03"></script>
+<script src="dashboard.js?v=2027.01.03"></script>
+<script src="points.js?v=2027.01.03"></script>
+<script src="phonewidget.js?v=2027.01.03"></script>
+<script src="sync.js?v=2027.01.03"></script>
+<script src="livesync.js?v=2027.01.03"></script>
+<script src="push.js?v=2027.01.03"></script>
+<script src="theme.js?v=2027.01.03"></script>
+<script src="shortcuts.js?v=2027.01.03"></script>
+<script src="minitimer.js?v=2027.01.03"></script>
+<script src="mobile.js?v=2027.01.03"></script>
+<script src="recap.js?v=2027.01.03"></script>
+<script src="chat.js?v=2027.01.03"></script>
+<script src="chatpage.js?v=2027.01.03"></script>
+<script src="main.js?v=2027.01.03"></script>
 </body>
 </html>

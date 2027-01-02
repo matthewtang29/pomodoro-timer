@@ -12,9 +12,10 @@
 <style>
   @font-face { font-family: "Gabarito"; src: url(fonts/gabarito.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
   @font-face { font-family: "Instrument Sans"; src: url(fonts/instrument-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
-  :root { --bg: #eff0ea; --text: #2c3316; --muted: #50572f; --line: #d3d7c2; --link: #2c3316; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #1c2212; --text: #eceedd; --muted: #a7ad8d; --line: #38422a; --link: #eceedd; } }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  :root { --bg: #d3d5d4; --text: #191b1a; --muted: #3a3d3b; --line: #a9adab; --link: #191b1a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1a1c1d; --text: #f1f2f2; --muted: #c6c9c9; --line: #4a4f51; --link: #f1f2f2; } }
+  html { background: var(--bg); }
+  body { margin: 0; color: var(--text); font: 16px/1.6 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 720px; margin: 0 auto; padding: 40px 16px 64px; }
   h1, h2 { font-family: "Gabarito", system-ui, sans-serif; letter-spacing: -.02em; }
   h1 { font-size: 32px; line-height: 1.2; margin: 0 0 4px; }
@@ -25,6 +26,8 @@
   li { margin: 4px 0; }
   .back { display: inline-block; margin-bottom: 24px; }
   footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  body::before { content: ""; position: fixed; z-index: -1; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; background: url(art/window-day.webp) 50% 0 / cover no-repeat; }
+  @media (prefers-color-scheme: dark) { body::before { background-image: url(art/window-night.webp); } }
 </style>
 </head>
 <body>

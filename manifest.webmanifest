@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
-  "background_color": "#eff0ea",
-  "theme_color": "#eff0ea",
+  "background_color": "#d3d5d4",
+  "theme_color": "#dfe0df",
   "icons": [
     {
       "src": "icons/icon-192.png?v=4",

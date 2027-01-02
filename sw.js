@@ -2,12 +2,12 @@
 // Files come from the saved copy right away; each one is re-checked with GitHub in
 // the background, so an update you push is used from the next launch (and an open
 // window offers to reload into it straight away).
-const CACHE = 'pomegranate-v140';
+const CACHE = 'pomegranate-v141';
 const ASSETS = [
   'index.html', 'style.css',
   'boardsync.js', 'claudestatus.js', 'app.js', 'localtimer.js', 'notify.js', 'score.js', 'analytics.js', 'tasks.js', 'calendar.js', 'planning.js', 'timelinemove.js', 'journal.js', 'journalvideo.js', 'habits.js', 'sleep.js', 'dashboard.js', 'points.js', 'sync.js', 'livesync.js', 'push.js', 'theme.js', 'shortcuts.js', 'minitimer.js', 'mobile.js', 'recap.js', 'chat.js', 'chatpage.js', 'main.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  'fonts/gabarito.woff2', 'fonts/instrument-sans.woff2', 'art/branch-shadow.webp',
+  'fonts/gabarito.woff2', 'fonts/instrument-sans.woff2', 'art/window-day.webp', 'art/window-night.webp', 'art/branch-shadow.webp',
   'phonewidget.js', 'widget/pomegranate-widget.js',
 ];
 
