@@ -114,7 +114,7 @@ video-tests.html                Test pages (see Tests)
 hotkeys/                        Windows global hotkeys (install-hotkeys.ps1)
 icons/                          App icons and robot mascots (icons/bots/)
 fonts/                          Gabarito and Instrument Sans, stored locally so the app works offline (both SIL Open Font License 1.1; the licences are next to them)
-art/                            window-day.webp, window-night.webp: the window light behind every page; branch-shadow.webp: the shadow on the budget pie. All drawn for this app
+art/                            hills-day.webp, hills-night.webp: the misty hills behind every page; branch-shadow.webp: the shadow on the budget pie. All drawn for this app
 cloud/                          Firebase rules and cloud function that sends timer alerts (see cloud/SETUP.md)
 Pomodoro_Timer_Code.ino         Arduino timer sketch (USB protocol in its header comment)
 privacy.html, terms.html        Privacy policy and terms

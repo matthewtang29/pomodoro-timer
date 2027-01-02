@@ -1,5 +1,5 @@
-/* Pomegranate: calm sidebar + single column, as clear panes of glass in front of a grey wall with
-   window light across it. Gabarito for headings and big numbers, Instrument Sans for the rest.
+/* Pomegranate: calm sidebar + single column, as clear panes of glass in front of misty grey
+   hills. Gabarito for headings and big numbers, Instrument Sans for the rest.
    Nearly everything is neutral. Greyed olive (--accent) is only what is done or measured; red (--go)
    is only the main button. Blur is only for what slides over other things: the phone bar and pop-ups.
    Light/dark follows the system unless set in Settings (data-theme on <html>). */
@@ -18,9 +18,8 @@
   --head: "Gabarito", system-ui, -apple-system, "Segoe UI", sans-serif;
   --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
-  --bg: #d3d5d4;         /* the wall, where no light falls */
-  --lit: #fcfbfc;        /* the wall in full light: the installed app's title bar */
-  --window: url(art/window-day.webp);   /* daylight from a window across it */
+  --bg: #f5f5f5;         /* the sky */
+  --view: url(art/hills-day.webp);   /* misty hills along the bottom of it */
   --side: #dfe0df;       /* browser bar on phones; the sidebar and phone bar when glass is off */
   --solid: #eceded;      /* an opaque pane: pop-ups without blur, blocks in the day plan */
   --pane: rgba(255,255,255,.22);   /* a clear pane, its bright edge, the dark line around it and its shadow */
@@ -76,7 +75,7 @@
 /* ---------- dark: the same wall at night, lit from the street ---------- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #1a1c1d; --lit: #313538; --window: url(art/window-night.webp); --side: #242728; --solid: #2a2d2e;
+    --bg: #32363a; --view: url(art/hills-night.webp); --side: #242728; --solid: #2a2d2e;
     --pane: rgba(255,255,255,.04); --edge: rgba(255,255,255,.28); --bevel: rgba(255,255,255,.03); --cut: rgba(0,0,0,.5); --cast: rgba(0,0,0,.5);
     --surface: rgba(255,255,255,.07); --field: rgba(255,255,255,.07); --hover: rgba(255,255,255,.09); --seg-on: rgba(255,255,255,.14);
     --line: rgba(255,255,255,.14); --line-2: rgba(255,255,255,.1); --border: rgba(255,255,255,.28); --track: rgba(255,255,255,.14);
@@ -97,7 +96,7 @@
   }
 }
 :root[data-theme="dark"] {
-    --bg: #1a1c1d; --lit: #313538; --window: url(art/window-night.webp); --side: #242728; --solid: #2a2d2e;
+    --bg: #32363a; --view: url(art/hills-night.webp); --side: #242728; --solid: #2a2d2e;
     --pane: rgba(255,255,255,.04); --edge: rgba(255,255,255,.28); --bevel: rgba(255,255,255,.03); --cut: rgba(0,0,0,.5); --cast: rgba(0,0,0,.5);
     --surface: rgba(255,255,255,.07); --field: rgba(255,255,255,.07); --hover: rgba(255,255,255,.09); --seg-on: rgba(255,255,255,.14);
     --line: rgba(255,255,255,.14); --line-2: rgba(255,255,255,.1); --border: rgba(255,255,255,.28); --track: rgba(255,255,255,.14);
@@ -124,7 +123,7 @@ html, body { margin: 0; }
 html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* no double-tap zoom */
 html { background: var(--bg); }
 body {
-  position: relative; isolation: isolate;   /* the window light sits behind everything in the page */
+  position: relative; isolation: isolate;   /* the hills sit behind everything in the page */
   background: var(--bg); color: var(--text);
   font: 14px/1.5 var(--body);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
@@ -147,14 +146,14 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
 input, textarea, [contenteditable]:not([contenteditable="false"]),
 input *, textarea *, [contenteditable]:not([contenteditable="false"]) * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 
-/* ---------- the wall and the glass ---------- */
-/* the light stays still while the page scrolls over it. It is as tall as the screen with the phone
-   browser's own bars hidden (lvh), so it doesn't jump when they slide away. */
+/* ---------- the hills and the glass ---------- */
+/* the hills stay still while the page scrolls over them. They are as tall as the screen with the phone
+   browser's own bars hidden (lvh), so they don't jump when those slide away. */
 .shade {
   position: fixed; z-index: -1; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; pointer-events: none;
-  background: var(--window) 50% 0 / cover no-repeat; will-change: transform;
+  background: var(--view) 50% 100% / cover no-repeat; will-change: transform;
 }
-@media (forced-colors: active) { :root { --window: none !important; --pane: transparent !important; } .shade { display: none; } }   /* high contrast: no picture on the wall or in the panes */
+@media (forced-colors: active) { :root { --view: none !important; --pane: transparent !important; } .shade { display: none; } }   /* high contrast: no picture behind the page or in the panes */
 /* a clear pane */
 .side, .box, .banner, .task-edit, .db-card, .cal-grid, .pn-card, .pn-old, .tm-col, .jv-rec, .ch-card, .ch-halt,
 .pn-top::before, .pn-budget::before, .cal-year::before, .stat-cards::before, .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before, .hb-card::before {
@@ -177,14 +176,14 @@ input *, textarea *, [contenteditable]:not([contenteditable="false"]) * { -webki
 #addForm:is(.open, :focus-within) { margin: 0 -18px; padding-left: 32px; padding-right: 32px; }
 /* the pane's own edge closes a list, so its last row draws no line */
 .task-group > .task:last-child, .pn-list > :last-child, .pn-budget > :last-child { border-bottom-color: transparent; }
-/* on a computer a pane shows the light a little to one side, so it steps at the edge as it does
+/* on a computer a pane shows the hills a little to one side, so it steps at the edge as it does
    through real glass. Phones and tablets can't hold a background still, so they don't get the step. */
-/* (the pictures are 10 by 7. This one is 40px wider than the wall's, so moving it never leaves a bare strip at the edge.) */
-:root { --bent: calc(50% + 16px) -14px / calc(max(100vw, 100vh * 10 / 7) + 40px) auto no-repeat fixed; }
+/* (the pictures are 10 by 7. This one is 40px wider than the page's, so moving it never leaves a bare strip at the edge.) */
+:root { --bent: calc(50% + 16px) calc(100% + 14px) / calc(max(100vw, 100vh * 10 / 7) + 40px) auto no-repeat fixed; }
 @media (min-width: 721px) and (hover: hover) and (pointer: fine) {
   .side, .box, .banner, .task-edit, .db-card, .cal-grid, .pn-card, .pn-old, .tm-col, .jv-rec, .ch-card, .ch-halt,
   .pn-top::before, .pn-budget::before, .cal-year::before, .stat-cards::before, .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before {
-    background: linear-gradient(var(--pane), var(--pane)), var(--window) var(--bent) var(--bg);
+    background: linear-gradient(var(--pane), var(--pane)), var(--view) var(--bent) var(--bg);
   }
 }
 /* what slides over other things is frosted, so the words under it don't show through */
@@ -545,7 +544,7 @@ summary { cursor: pointer; color: var(--muted); }
 .qd-opts { margin-top: 12px; }
 
 /* the small "Add a task" window (./?popup=add, opened by the global Ctrl+Space hotkey) */
-html.popup, html.popup body { background: var(--bg) var(--window) 50% 0 / cover no-repeat; overflow: hidden; }
+html.popup, html.popup body { background: var(--bg) var(--view) 50% 100% / cover no-repeat; overflow: hidden; }
 html.popup body { padding: 0; min-height: 0; }
 html.popup body > :not(#qaDialog):not(.toast) { display: none !important; }
 html.popup .qa-dialog {
@@ -566,7 +565,7 @@ html.popup .qa-dialog .chip { height: 18px; padding: 0 6px; font-size: 11.5px; }
 
 /* the small always-on-top timer (./?popup=timer, shown by the global Ctrl+0 hotkey) */
 .mini-timer[hidden] { display: none; }
-html.popup-timer, html.popup-timer body { background: var(--bg) var(--window) 50% 0 / cover no-repeat; overflow: hidden; }
+html.popup-timer, html.popup-timer body { background: var(--bg) var(--view) 50% 100% / cover no-repeat; overflow: hidden; }
 html.popup-timer body { padding: 0; min-height: 0; }
 html.popup-timer body > :not(#miniTimer):not(.toast) { display: none !important; }
 .mini-timer {
@@ -1070,7 +1069,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .db-bar { display: block; width: min(24px, 64%); border-radius: 4px 4px 0 0; background: var(--bar); transition: background-color .15s; }
 .db-col.today .db-bar, .db-col:hover .db-bar, .db-col:focus-visible .db-bar { background: var(--faint); }
 /* olive when the day met its goal (focus goal, or 7h+ of sleep) */
-.db-bar.good { background: color-mix(in srgb, var(--accent) 55%, var(--bg)); }
+.db-bar.good { background: color-mix(in srgb, var(--accent) 62%, var(--bg)); }
 .db-col.today .db-bar.good, .db-col:hover .db-bar.good, .db-col:focus-visible .db-bar.good { background: var(--accent); }
 .db-bar.none { height: 2px; background: var(--line); border-radius: 1px; }
 .db-day { height: 16px; font-size: 11px; color: var(--faint); white-space: nowrap; }
@@ -1206,7 +1205,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
    theme.js moves it to the end of <body> so nothing can show through. */
 .theme-menu {
   position: fixed; inset: 0; z-index: 100; overflow-y: auto; overscroll-behavior: contain;
-  background: var(--bg) var(--window) 50% 0 / cover no-repeat; color: var(--text);
+  background: var(--bg) var(--view) 50% 100% / cover no-repeat; color: var(--text);
   padding: 48px max(24px, calc((100vw - 760px) / 2)) 64px;
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 32px; align-content: start; align-items: start;
 }
@@ -1243,7 +1242,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sync-id code { overflow-wrap: break-word; }
 .sync-id button { height: 26px; padding: 0 10px; font-size: 12px; }
 /* shown in a second window when Pomegranate is already open */
-.dup-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: var(--bg) var(--window) 50% 0 / cover no-repeat; }
+.dup-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: var(--bg) var(--view) 50% 100% / cover no-repeat; }
 .dup-card { max-width: 420px; text-align: center; }
 .dup-card h2 { margin: 0 0 6px; font-size: 20px; }
 .dup-card .primary { margin-top: 12px; }
@@ -1717,17 +1716,13 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (display-mode: window-controls-overlay) {
   :root { --tb-x: env(titlebar-area-x, 0px); --tb-h: env(titlebar-area-height, 33px); }
   html { scroll-padding-top: var(--tb-h); }
-  /* the browser paints the strip behind its window buttons in one flat colour (--lit, set in theme.js),
-     so the light fills that corner and the window frame's shadow fades out before it gets there */
-  :root { --corner: radial-gradient(560px 210px at 100% 0, var(--lit) 58%, transparent) no-repeat; }
-  .shade { background: var(--corner), var(--window) 50% 0 / cover no-repeat; }
   .title-drag {
     display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--tb-h); z-index: 1001;
-    background: var(--corner) fixed, var(--window) 50% 0 / cover no-repeat fixed var(--lit); -webkit-app-region: drag; app-region: drag;   /* solid, but the same picture as the wall, so it doesn't show */
+    background: var(--bg); -webkit-app-region: drag; app-region: drag;   /* the sky's one flat colour, which the browser also paints behind its window buttons (theme.js) */
   }
   dialog { -webkit-app-region: no-drag; app-region: no-drag; }
   .content { padding-top: calc(var(--tb-h) + 20px); }
-  .theme-menu { padding-top: calc(var(--tb-h) + 20px); background: var(--corner), var(--window) 50% 0 / cover no-repeat var(--bg); }
+  .theme-menu { padding-top: calc(var(--tb-h) + 20px); }
   .qa-dialog { margin-top: max(14vh, calc(var(--tb-h) + 8px)); }
 }
 @media (display-mode: window-controls-overlay) and (min-width: 721px) {
@@ -1736,7 +1731,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .side { padding-top: 0; }
   .brand {
     position: sticky; top: 0; z-index: 1; flex: none; height: var(--tb-h); margin: 0 -12px 4px; padding: 0 22px 0 max(22px, calc(var(--tb-x) + 8px));
-    background: linear-gradient(var(--pane), var(--pane)), var(--window) var(--bent) var(--bg);   /* the sidebar's own pane */
+    background: linear-gradient(var(--pane), var(--pane)), var(--view) var(--bent) var(--bg);   /* the sidebar's own pane */
     -webkit-app-region: drag; app-region: drag;
   }
   @media (prefers-reduced-transparency: reduce) { .brand { background: var(--solid); } }
@@ -1864,7 +1859,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .ch-error p { margin: 0; }
 .ch-put { position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding: 26px 0 24px; }
 .ch-put::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--bg); -webkit-mask: linear-gradient(transparent, #000 26px); mask: linear-gradient(transparent, #000 26px); }
-@media (hover: hover) and (pointer: fine) { .ch-put::before { background: var(--bg) var(--window) 50% 0 / cover no-repeat fixed; } }
+@media (hover: hover) and (pointer: fine) { .ch-put::before { background: var(--bg) var(--view) 50% 100% / cover no-repeat fixed; } }
 .ch-box { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 5px 5px 5px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .ch-box:focus-within { outline: 2px solid var(--text); }
 .ch-box input { flex: 1; min-width: 0; height: 36px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; }
