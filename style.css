@@ -43,7 +43,7 @@
   --accent: #4f5843;     /* greyed olive: done, kept, measured. Nothing else. */
   --accent-text: #ffffff;
   --accent-soft: var(--text);
-  --accent-tint: rgba(255,255,255,.58);   /* selected: a brighter pane */
+  --accent-tint: rgba(31,35,33,.13);   /* selected: a darker patch on the pane */
   --peach: #7e8380;      /* break, warnings: a neutral grey */
   --peach-ink: #3a3d3b;
   --peach-tint: rgba(31,35,33,.09);
@@ -81,7 +81,7 @@
     --line: rgba(255,255,255,.14); --line-2: rgba(255,255,255,.1); --border: rgba(255,255,255,.28); --track: rgba(255,255,255,.14);
     --text: #f1f2f2; --text-2: #dddfdf; --muted: #c6c9c9; --faint: #cacdcd;
     --go: #b3202f; --go-hover: #c22a39; --go-edge: #dc5a63; --go-ink: #ffffff;
-    --accent: #b9c0a8; --accent-text: #1a1c1d; --accent-soft: var(--text); --accent-tint: rgba(255,255,255,.12);
+    --accent: #b9c0a8; --accent-text: #1a1c1d; --accent-soft: var(--text); --accent-tint: rgba(255,255,255,.17);
     --peach: #858a89; --peach-ink: #c6c9c9; --peach-tint: rgba(255,255,255,.09);
     --focus: var(--text); --rest: #989f8b; --paused: #6f7474; --idle: #8d9292;
     --up: #f1f2f2; --down: #f0aaa4;
@@ -90,7 +90,7 @@
     --q1: #2c3030; --q2: #41473f; --q3: #596052; --q4: #98a088; --q5: #b9c0a8;
     --q1-ink: #f1f2f2; --q2-ink: #f1f2f2; --q3-ink: #ffffff; --q4-ink: #14171a; --q5-ink: #14171a;
     --p1: #f1f2f2; --p2: #f1f2f2; --p3: #858a89; --p4: #858a89;
-    --m-red: #484d4e; --m-orange: #484d4e; --m-yellow: #484d4e; --m-green: #484d4e;
+    --m-red: #616768; --m-orange: #616768; --m-yellow: #616768; --m-green: #616768;
     --m-red-ink: #f1f2f2; --m-orange-ink: #f1f2f2; --m-yellow-ink: #f1f2f2; --m-green-ink: #f1f2f2;
     --block: #80868a; --shadow: 0 18px 60px rgba(0,0,0,.55);
   }
@@ -102,7 +102,7 @@
     --line: rgba(255,255,255,.14); --line-2: rgba(255,255,255,.1); --border: rgba(255,255,255,.28); --track: rgba(255,255,255,.14);
     --text: #f1f2f2; --text-2: #dddfdf; --muted: #c6c9c9; --faint: #cacdcd;
     --go: #b3202f; --go-hover: #c22a39; --go-edge: #dc5a63; --go-ink: #ffffff;
-    --accent: #b9c0a8; --accent-text: #1a1c1d; --accent-soft: var(--text); --accent-tint: rgba(255,255,255,.12);
+    --accent: #b9c0a8; --accent-text: #1a1c1d; --accent-soft: var(--text); --accent-tint: rgba(255,255,255,.17);
     --peach: #858a89; --peach-ink: #c6c9c9; --peach-tint: rgba(255,255,255,.09);
     --focus: var(--text); --rest: #989f8b; --paused: #6f7474; --idle: #8d9292;
     --up: #f1f2f2; --down: #f0aaa4;
@@ -111,7 +111,7 @@
     --q1: #2c3030; --q2: #41473f; --q3: #596052; --q4: #98a088; --q5: #b9c0a8;
     --q1-ink: #f1f2f2; --q2-ink: #f1f2f2; --q3-ink: #ffffff; --q4-ink: #14171a; --q5-ink: #14171a;
     --p1: #f1f2f2; --p2: #f1f2f2; --p3: #858a89; --p4: #858a89;
-    --m-red: #484d4e; --m-orange: #484d4e; --m-yellow: #484d4e; --m-green: #484d4e;
+    --m-red: #616768; --m-orange: #616768; --m-yellow: #616768; --m-green: #616768;
     --m-red-ink: #f1f2f2; --m-orange-ink: #f1f2f2; --m-yellow-ink: #f1f2f2; --m-green-ink: #f1f2f2;
     --block: #80868a; --shadow: 0 18px 60px rgba(0,0,0,.55);
 }
@@ -156,34 +156,46 @@ input *, textarea *, [contenteditable]:not([contenteditable="false"]) * { -webki
 @media (forced-colors: active) { :root { --window: none !important; --pane: transparent !important; } .shade { display: none; } }   /* high contrast: no picture on the wall or in the panes */
 /* a clear pane */
 .side, .box, .banner, .task-edit, .db-card, .cal-grid, .pn-card, .pn-old, .tm-col, .jv-rec, .ch-card, .ch-halt,
-.pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before, .hb-card::before {
+.pn-top::before, .pn-budget::before, .cal-year::before, .stat-cards::before, .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before, .hb-card::before {
   background: linear-gradient(160deg, var(--pane), transparent 45%), linear-gradient(var(--pane), var(--pane));
   border: 1px solid var(--edge); border-radius: 4px;
   box-shadow: 0 0 0 1px var(--cut), inset 0 0 0 3px var(--bevel), 5px 9px 14px -5px var(--cast);
 }
 /* lists with no box of their own get a pane slid in behind them, a little wider than the text */
-.pn-cat, .pn-list, .pn-group, .section, .task-group, .br-list { position: relative; isolation: isolate; }
-.pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before { content: ""; position: absolute; z-index: -1; inset: 0 -18px; pointer-events: none; }
+.pn-top, .pn-budget, .cal-year, .stat-cards, .pn-cat, .pn-list, .pn-group, .section, .task-group, .br-list { position: relative; isolation: isolate; }
+.pn-top::before, .pn-budget::before, .cal-year::before, .stat-cards::before, .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before { content: ""; position: absolute; z-index: -1; inset: 0 -18px; pointer-events: none; }
 .task-group::before { top: -8px; }
+.cal-year::before { top: -10px; bottom: -10px; }
+.stat-cards::before { top: -2px; bottom: -12px; }
+.pn-top::before { top: -6px; bottom: -6px; }
+.pn-budget::before { bottom: -6px; }
 .pn-list:empty::before { display: none; }
+/* a box on a page of lists reaches as far out as their panes, with its words where they were */
+#sleepForm { margin: 0 -18px; padding-left: 36px; padding-right: 36px; }
+.jv-rec { margin: 0 -18px; padding: 12px 30px; }
+#addForm:is(.open, :focus-within) { margin: 0 -18px; padding-left: 32px; padding-right: 32px; }
+/* the pane's own edge closes a list, so its last row draws no line */
+.task-group > .task:last-child, .pn-list > :last-child, .pn-budget > :last-child { border-bottom-color: transparent; }
 /* on a computer a pane shows the light a little to one side, so it steps at the edge as it does
    through real glass. Phones and tablets can't hold a background still, so they don't get the step. */
+/* (the pictures are 10 by 7. This one is 40px wider than the wall's, so moving it never leaves a bare strip at the edge.) */
+:root { --bent: calc(50% + 16px) -14px / calc(max(100vw, 100vh * 10 / 7) + 40px) auto no-repeat fixed; }
 @media (min-width: 721px) and (hover: hover) and (pointer: fine) {
   .side, .box, .banner, .task-edit, .db-card, .cal-grid, .pn-card, .pn-old, .tm-col, .jv-rec, .ch-card, .ch-halt,
-  .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before {
-    background: linear-gradient(var(--pane), var(--pane)), var(--window) calc(50% + 16px) -14px / cover no-repeat fixed var(--bg);
+  .pn-top::before, .pn-budget::before, .cal-year::before, .stat-cards::before, .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before {
+    background: linear-gradient(var(--pane), var(--pane)), var(--window) var(--bent) var(--bg);
   }
 }
 /* what slides over other things is frosted, so the words under it don't show through */
 .qa-dialog, .tip, .db-projs-pop, .m-bar { background: var(--solid); }
 .qa-dialog:focus-visible { outline: 0; }   /* the browser puts the focus on the pop-up itself when it opens */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {
-  .qa-dialog, .tip, .db-projs-pop, .m-bar { background: color-mix(in srgb, var(--solid) 90%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .qa-dialog, .tip, .db-projs-pop, .m-bar { background: color-mix(in srgb, var(--solid) 96%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 }
 /* "reduce transparency" is on: every pane is solid */
 @media (prefers-reduced-transparency: reduce) {
   .side, .box, .banner, .task-edit, .db-card, .cal-grid, .pn-card, .pn-old, .tm-col, .jv-rec, .ch-card, .ch-halt,
-  .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before, .hb-card::before { background: var(--solid); }
+  .pn-top::before, .pn-budget::before, .cal-year::before, .stat-cards::before, .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before, .hb-card::before { background: var(--solid); }
   .qa-dialog, .tip, .db-projs-pop, .m-bar { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
@@ -214,6 +226,7 @@ button.soft { border-color: transparent; background: var(--hover); color: var(--
 .link-btn:hover:not(:disabled) { background: none; }
 
 /* ---------- inputs ---------- */
+::placeholder { color: var(--muted); opacity: 1; }
 select, input[type="date"], input[type="time"], input[type="text"], :where(.tl input:not([type])), .qa-opts input, .te-title, .day-add input, .sub-add input {
   font: inherit; font-size: 13px; color: var(--text); background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 10px;
@@ -375,7 +388,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 /* today's numbers */
 .stat-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: min(608px, 100%); margin-top: 14px; }
 /* flat: a hairline on top instead of a card */
-.stat-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 2px 0; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; min-width: 0; }
+.stat-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 2px 0; background: none; border: 0; border-top: 1px solid transparent; border-radius: 0; min-width: 0; }
 .stat-card > span { font-size: 12px; color: var(--muted); }
 .stat-card b { font-size: 24px; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .stat-card small { font-size: 14px; font-weight: 400; color: var(--muted); }
@@ -491,7 +504,6 @@ summary { cursor: pointer; color: var(--muted); }
 .qa-row { display: flex; align-items: center; gap: 12px; }
 .qa-plus { color: var(--accent-soft); font-size: 20px; line-height: 1; font-weight: 400; }
 .qa-row input { flex: 1; min-width: 0; height: 44px; border: 0; padding: 0; background: transparent; font-size: 15px; }
-.qa-row input::placeholder { color: var(--faint); }
 /* the faded #project suggestion behind the quick-add box (shortcuts.js qaGhost) */
 .qa-ghost-wrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
 .qa-ghost-wrap input { width: 100%; }
@@ -637,7 +649,8 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
   display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; font-weight: 400; min-width: 0;
 }
 .cal-cell:hover:not(:disabled) { background: var(--hover); }
-.cal-cell.out { opacity: .8; }
+.cal-cell.out { background: var(--hover); }
+.cal-cell.out :is(.c-date, .c-mood, .c-score, .c-task) { color: var(--muted); font-weight: 400; }
 .cal-cell.sel { box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line), inset 0 0 0 1.5px var(--peach); }
 .cal-cell .c-top { display: flex; align-items: center; gap: 6px; min-height: 24px; flex: none; }
 .cal-cell .c-date { font-size: 14px; font-weight: 500; color: var(--text-2); min-width: 18px; }
@@ -853,7 +866,7 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 .jv-idle { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .jv-rdot { color: var(--down); }
 .jv-total { font-size: 12px; color: var(--faint); }
-.jv-rec { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.jv-rec { display: flex; flex-direction: column; gap: 10px; }
 /* mirrored, like a mirror; the saved clip is not */
 .jv-preview { width: 100%; max-height: 60vh; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: #000; transform: scaleX(-1); }
 .jv-rec-bar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
@@ -1332,7 +1345,6 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pn-text:hover { background: var(--hover); }
 .pn-text:focus { background: var(--field); }
 .pn-text.boxed { padding: 7px 10px; border-color: var(--line); border-radius: 8px; background: var(--field); font-size: 14px; }
-.pn-text::placeholder { color: var(--faint); }
 .pn-money { display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 14px; }
 .pn-money:focus-within { outline: 2px solid var(--text); }
 .pn-money input[type="text"] { width: 62px; height: auto; padding: 0; border: 0; outline: 0; background: none; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -1345,7 +1357,6 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pn-add { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .pn-add .pn-addin { flex: 1; min-width: 0; height: 36px; padding: 0 4px; border: 0; background: none; font-size: 14.5px; }
 .pn-add .pn-addin:focus-visible { outline: 0; }
-.pn-add .pn-addin::placeholder { color: var(--muted); }
 .pn-add .qa-plus { width: 20px; text-align: center; }
 /* the rest of the row waits until you start typing */
 .pn-add:not(:focus-within):has(.pn-addin:placeholder-shown) > :not(.qa-plus):not(.pn-addin) { display: none; }
@@ -1492,7 +1503,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pn-fdel { align-self: flex-start; border-color: transparent; background: none; padding: 0; }
 .pn-when { flex: none; width: 136px; }
 .pn-item .pn-when { border-color: transparent; background: none; color: var(--muted); height: 30px; }
-.pn-item .pn-when.none { opacity: .45; }
+.pn-item .pn-when.none { opacity: .8; }
 .pn-item:hover .pn-when, .pn-item .pn-when:focus { border-color: var(--line); opacity: 1; }
 
 /* ======================================================= task sheet, phone bar and More (mobile.js) */
@@ -1540,6 +1551,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
     position: fixed; right: 16px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 19; display: grid; place-items: center;
     width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--bg); box-shadow: 0 4px 14px rgba(0,0,0,.24);
   }
+  body:has(dialog[open]) .m-add { visibility: hidden; }   /* or it shows through the pop-up */
   .m-add:hover:not(:disabled) { background: var(--text); }
   .m-add svg { width: 26px; height: 26px; }
   .m-back { display: inline-flex; align-items: center; gap: 4px; height: 36px; margin: -8px 0 4px -6px; padding: 0 8px 0 0; border: 0; background: none; font-size: 16px; font-weight: 400; color: var(--accent-soft); }
@@ -1586,7 +1598,13 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .task-edit .diff-pick button { flex: 1; height: 38px; font-size: 14px; }
   .task-edit .te-buttons button, .ts-tools button { height: 40px; padding: 0 16px; }
 
+  .pn-top::before, .pn-budget::before, .cal-year::before, .stat-cards::before,
   .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before { left: -10px; right: -10px; }
+  .section::before { bottom: -7px; }
+  .stat-cards::before { bottom: 0; }
+  #sleepForm { margin: 0 -10px; padding-left: 28px; padding-right: 28px; }
+  .jv-rec { margin: 0 -10px; padding: 12px 22px; }
+  .pn-card { margin: 0 -10px; padding-left: 22px; padding-right: 22px; }
   .pn-cat::before { inset: 4px -10px 5px; }
 
   /* Today: flat sections instead of boxes, your tasks first */
@@ -1713,7 +1731,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .side { padding-top: 0; }
   .brand {
     position: sticky; top: 0; z-index: 1; flex: none; height: var(--tb-h); margin: 0 -12px 4px; padding: 0 22px 0 max(22px, calc(var(--tb-x) + 8px));
-    background: linear-gradient(var(--pane), var(--pane)), var(--window) calc(50% + 16px) -14px / cover no-repeat fixed var(--bg);   /* the sidebar's own pane */
+    background: linear-gradient(var(--pane), var(--pane)), var(--window) var(--bent) var(--bg);   /* the sidebar's own pane */
     -webkit-app-region: drag; app-region: drag;
   }
   @media (prefers-reduced-transparency: reduce) { .brand { background: var(--solid); } }
@@ -1846,7 +1864,6 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .ch-box:focus-within { outline: 2px solid var(--text); }
 .ch-box input { flex: 1; min-width: 0; height: 36px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; }
 .ch-box input:focus-visible { outline: none; }
-.ch-box input::placeholder { color: var(--muted); }
 .ch-box button, .ch-box button:hover:not(:disabled) { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: var(--text); color: var(--bg); }
 .ch-box svg { width: 18px; height: 18px; }
 .ch-box i { display: none; width: 15px; height: 15px; border-radius: 3px; background: currentColor; }
