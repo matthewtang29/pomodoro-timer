@@ -8,6 +8,9 @@
 // Every item has { id, term: '2027-winter', type, name, order }, and by type:
 //   term      total, start, end        the term's budget and dates (id 'term-2027-winter')
 //   budget    amount, every            every: 'once' | 'week' | 'month'
+//   spend     line, when, amount       what one budget line really cost in one week. line: the budget
+//                                      item's id, when: the week's first day, name: the line's name then.
+//                                      No item = not filled in, which isn't the same as amount 0.
 //   packgroup                          a packing category
 //   packing   group, done              group: id of its packgroup
 //   recipe    link, ingredients, steps
@@ -30,7 +33,7 @@ const PN_TABS = [
   { id: 'projects', name: 'Projects' },
   { id: 'personal', name: 'Personal' },
 ];
-const PN_TYPES = ['term', 'budget', 'packgroup', 'packing', 'recipe', 'project', 'personal'];
+const PN_TYPES = ['term', 'budget', 'spend', 'packgroup', 'packing', 'recipe', 'project', 'personal'];
 const PN_EVERY = { once: 'one time', week: 'per week', month: 'per month' };
 // the starter lines a new term can begin with
 const PN_BUDGET_START = [['Housing', 'once'], ['Food', 'week'], ['Gym membership', 'month'], ['Gas', 'week']];
@@ -49,6 +52,7 @@ function cleanPlanning(d) {
       if ('oldSteps' in it) it.oldSteps = steps(it.oldSteps);
     }
     if (it.type === 'budget') { it.amount = Number.isFinite(it.amount) ? it.amount : 0; if (!PN_EVERY[it.every]) it.every = 'once'; }
+    if (it.type === 'spend' && !(typeof it.line === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.when) && Number.isFinite(it.amount) && it.amount >= 0)) continue;
     out[id] = it;
   }
   return { items: out };
@@ -84,6 +88,7 @@ function restorePlanning(data) {
 // Opens on the term you last looked at; the first time, on the one a month from now
 // (so late December already shows Winter).
 let pnYear, pnSeason, pnTab = 'budget';
+let pnView = null, pnWeek = null;   // Budget: 'spend' or 'plan', and the week open (from 0). null: the usual one for today
 (() => {
   const d = new Date(); d.setDate(d.getDate() + 30);
   pnYear = d.getFullYear();
@@ -101,6 +106,8 @@ const pnTermKey = () => `${pnYear}-${pnSeason}`;
 const pnTermName = key => { const [y, s] = key.split('-'); return `${PN_TERMS.find(t => t.id === s).name} ${y}`; };
 function pnGo(change) {
   pnFlush();
+  pnWeek = null;   // back to the current week
+  if ('year' in change || 'season' in change) pnView = null;
   if ('year' in change) pnYear = change.year;
   if ('season' in change) pnSeason = change.season;
   if ('tab' in change) pnTab = change.tab;
@@ -179,7 +186,12 @@ const pnMoney = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-CA', 
 const pnNumber = s => { const n = parseFloat(String(s).replace(/[^0-9.]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 
 function pnGrow(t) { t.style.height = 'auto'; if (t.scrollHeight) t.style.height = t.scrollHeight + t.offsetHeight - t.clientHeight + 'px'; }
-window.addEventListener('resize', () => { if (!$('planningView').hidden) $('pnBody').querySelectorAll('textarea').forEach(pnGrow); });
+let pnRedrawPie = null;   // the pie is drawn to fit its width
+window.addEventListener('resize', () => {
+  if ($('planningView').hidden) return;
+  $('pnBody').querySelectorAll('textarea').forEach(pnGrow);
+  if (pnRedrawPie) pnRedrawPie();
+});
 // Text you edit in place. It grows instead of cutting long text off; one-line boxes finish on Enter.
 function pnText(value, label, onInput, opts = {}) {
   const t = el('textarea', 'pn-text' + (opts.cls ? ' ' + opts.cls : ''));
@@ -286,17 +298,23 @@ function renderPlanning() {
   if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
   const body = $('pnBody');
   body.textContent = '';
+  pnRedrawPie = null;
+  pnStale = false;
   ({ budget: pnBudget, packing: pnPacking, recipes: pnRecipes, projects: pnProjects, personal: pnPersonal })[pnTab](body);
   if (TimelineMove.pending && (pnTab === 'projects' || pnTab === 'personal')) {
     body.prepend(el('p', 'pn-note', 'Your old timeline goals move in here once this device has synced.'));
   }
   body.querySelectorAll('textarea').forEach(pnGrow);
+  if (pnRedrawPie) pnRedrawPie();
 }
 // after a sync: redraw, but not under someone's fingers
+let pnStale = false;   // something arrived while a box was open: redraw once it is left
 function refreshPlanning() {
-  if ($('planningView').hidden || $('planningView').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if ($('planningView').hidden) return;
+  if ($('planningView').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { pnStale = true; return; }
   renderPlanning();
 }
+$('planningView').addEventListener('focusout', () => { if (pnStale) setTimeout(() => { if (pnStale) refreshPlanning(); }, 400); });
 
 // ---------------------------------------------------------------- budget
 function pnLineTotal(it, info) { return it.amount * (it.every === 'week' ? info.weeks : it.every === 'month' ? info.months : 1); }
@@ -311,12 +329,13 @@ function pnShares(items, info) {
 }
 const pnPct = share => (share > 0 && share < .01 ? '<1%' : Math.round(share * 100) + '%');
 
-// The pie. Slices go clockwise from the top in the order of the rows, then what is left of the
+// The pie, drawn as a pomegranate cut in half: a rind with its crown, and a chamber for every
+// category. Slices go clockwise from the top in the order of the rows, then what is left of the
 // budget. from and to are fractions of a turn. Over budget, or with no budget, the whole pie is
 // the plan. A tiny slice is drawn a little wider than it is, so it can still be seen.
 function pnPieSlices({ planned, rows }, budget) {
-  const list = rows.map((r, i) => ({ id: r.id, n: i + 1, size: Math.max(0, r.total) })).filter(s => s.size > 0);
-  if (budget > planned) list.push({ id: 'left', size: budget - planned });
+  const list = rows.map(r => ({ id: r.id, name: r.name, size: Math.max(0, r.total) })).filter(s => s.size > 0);
+  if (budget > planned) list.push({ id: 'left', name: 'Left', size: budget - planned });
   const whole = list.reduce((n, s) => n + s.size, 0), least = Math.min(.012, .5 / list.length);
   const wide = list.filter(s => s.size / whole > least).reduce((n, s) => n + s.size, 0);
   const room = 1 - least * list.filter(s => s.size / whole <= least).length;
@@ -327,50 +346,418 @@ function pnPieSlices({ planned, rows }, budget) {
     return { ...s, from, to: at };
   });
 }
-const PN_R = 112;
-function pnDrawPie(svg, slices, onPoint) {
-  const add = (tag, attrs, text) => {
+
+const PN_RIND = 9;      // from the slices to the outside of the rind
+const PN_CROWN = 24;    // the crown's height above it
+const PN_LH = 18;       // a label's line height
+const pnXY = (turn, r) => [Math.sin(turn * 2 * Math.PI) * r, -Math.cos(turn * 2 * Math.PI) * r];
+const pnPen = document.createElement('canvas').getContext('2d');
+function pnTextWidth(text, font) { pnPen.font = font; return pnPen.measureText(text).width; }
+// Break a name into at most two lines no wider than max. cut: some of it didn't fit.
+function pnWrap(name, max, font) {
+  const wide = t => pnTextWidth(t, font) > max;
+  const lines = [];
+  let cut = false;
+  for (const word of name.trim().split(/\s+/)) {
+    const last = lines.length - 1;
+    if (last >= 0 && !wide(lines[last] + ' ' + word)) lines[last] += ' ' + word;
+    else if (lines.length < 2) lines.push(word);
+    else { lines[1] += ' ' + word; cut = true; break; }
+  }
+  const out = lines.map(t => {
+    if (!cut && !wide(t)) return t;
+    if (!wide(t)) return t;
+    cut = true;
+    while (t.length > 1 && wide(t + '…')) t = t.slice(0, -1);
+    return t.trimEnd() + '…';
+  });
+  return { lines: out, cut, w: Math.max(...out.map(t => pnTextWidth(t, font))) };
+}
+// Where everything goes, for a pie this wide: names sit on their slice when it has room for
+// them, and beside the pie with a line to it when not. The pie is as big as the names allow.
+function pnPieLayout(slices, width, fonts) {
+  // a box around a name, with its middle at r on the slice's centre line, must stay on the slice
+  const inside = (s, R) => {
+    const mid = (s.from + s.to) / 2;
+    for (const max of [R * 1.3, R * .8, R * .6]) {
+      const t = pnWrap(s.name, max, fonts.on);
+      if (t.cut) continue;
+      const w = t.w / 2 + 5, h = t.lines.length * PN_LH / 2 + 2;
+      for (const at of slices.length === 1 ? [0] : [.6, .66, .54, .72, .48]) {
+        const [x, y] = pnXY(mid, R * at);
+        const fits = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].every(([i, j]) => {
+          const px = x + i * w, py = y + j * h;
+          if (Math.hypot(px, py) > R - 5) return false;
+          if (slices.length === 1) return true;
+          const turn = (Math.atan2(px, -py) / (2 * Math.PI) + 1) % 1;
+          return turn > s.from + .006 && turn < s.to - .006;
+        });
+        if (fits) return { id: s.id, full: s.name, lines: t.lines, x, y, on: true };
+      }
+    }
+    return null;
+  };
+  const most = Math.max(70, Math.min(152, width / 2 - PN_RIND - 4)), least = Math.min(most, Math.max(66, width * .19));
+  for (let R = most; ; R = Math.max(least, R - 4)) {
+    const labels = [], sides = { left: [], right: [] };
+    slices.forEach(s => {
+      const on = inside(s, R);
+      if (on) labels.push(on);
+      else sides[(s.from + s.to) / 2 < .5 ? 'right' : 'left'].push({ ...s, mid: (s.from + s.to) / 2 });
+    });
+    const out = R + PN_RIND + 14;   // from the middle of the pie to a name beside it
+    // names on one side only: the pie moves over and gives that side the room
+    const both = sides.left.length && sides.right.length;
+    const need = width < 520 && !both;
+    let cx = need && sides.left.length ? width - R - PN_RIND - 2 : need && sides.right.length ? R + PN_RIND + 2 : width / 2;
+    if (width < 520 && both) {   // the side with the longer words gets more of the room
+      const word = l => Math.min(110, Math.max(...l.flatMap(x => x.name.split(/\s+/)).map(t => pnTextWidth(t, fonts.by)))) + 2;
+      const a = word(sides.left), b = word(sides.right);
+      cx = out + a + (width - 2 * out - a - b) / 2;
+    }
+    let cut = false;
+    for (const side of ['left', 'right']) {
+      const room = Math.min(190, side === 'left' ? cx - out : width - cx - out);
+      sides[side].forEach(l => {
+        Object.assign(l, pnWrap(l.name, room, fonts.by));
+        l.h = l.lines.length * PN_LH + 6;
+        l.y = pnXY(l.mid, R + 14)[1];
+        cut = cut || l.cut;
+      });
+    }
+    if (cut && R > least) continue;
+    let up = R + PN_RIND + PN_CROWN + 2, down = R + PN_RIND + 9;
+    for (const side of ['left', 'right']) {
+      // names that would overlap are spread evenly around where they want to be
+      const groups = [];
+      sides[side].sort((a, b) => a.y - b.y).forEach(l => {
+        let g = { list: [l], h: l.h, mid: l.y };
+        for (let last; (last = groups[groups.length - 1]) && last.mid + last.h / 2 > g.mid - g.h / 2;) {
+          groups.pop();
+          const n = last.list.length, m = g.list.length;
+          g = { list: last.list.concat(g.list), h: last.h + g.h, mid: (last.mid * n + g.mid * m) / (n + m) };
+        }
+        groups.push(g);
+      });
+      groups.forEach(g => {
+        let y = g.mid - g.h / 2;
+        up = Math.max(up, -y); down = Math.max(down, y + g.h);
+        g.list.forEach(l => { l.y = y + l.h / 2; y += l.h; });
+      });
+    }
+    for (const side of ['left', 'right']) {
+      const list = sides[side];
+      list.forEach(l => {
+        const sign = side === 'left' ? -1 : 1;
+        labels.push({ id: l.id, full: l.name, lines: l.lines, x: sign * out, y: l.y, w: l.w, h: l.h, side, lead: [pnXY(l.mid, R + PN_RIND + 2), pnXY(l.mid, R + PN_RIND + 7), [sign * (out - 4), l.y]] });
+      });
+    }
+    return { R, cx, cy: up, height: up + down, labels };
+  }
+}
+// One slice with softly rounded corners, set in from its edges so a strip of pith shows between
+function pnChamber(from, to, R) {
+  const half = (to - from) * Math.PI, soft = Math.min(6, half * R * .22), d = 1.6 + soft, r = R - soft;
+  const turn = Math.asin(Math.min(1, d / r)) / (2 * Math.PI);
+  const at = v => v.map(n => Math.round(n * 100) / 100).join(' ');
+  const apex = pnXY((from + to) / 2, Math.min(r * .8, Math.max(half > Math.PI / 2 ? Math.min(d / Math.sin(half), 14) : d / Math.sin(half), 0)));
+  return { soft, d: `M${at(apex)}L${at(pnXY(from + turn, r))}A${r} ${r} 0 ${to - from - 2 * turn > .5 ? 1 : 0} 1 ${at(pnXY(to - turn, r))}Z` };
+}
+function pnDrawPie(svg, slices, width, onPoint) {
+  const css = getComputedStyle(document.documentElement);
+  const fonts = { on: `600 16px ${css.getPropertyValue('--head')}`, by: `500 14px ${css.getPropertyValue('--body')}` };
+  const { R, cx, cy, height, labels } = pnPieLayout(slices, width, fonts);
+  const add = (tag, attrs, into = svg) => {
     const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const k in attrs) n.setAttribute(k, attrs[k]);
-    if (text != null) n.textContent = text;
-    svg.append(n);
+    into.append(n);
     return n;
   };
-  const xy = (turn, r) => [Math.sin(turn * 2 * Math.PI) * r, -Math.cos(turn * 2 * Math.PI) * r].map(v => Math.round(v * 100) / 100);
   svg.textContent = '';
-  add('circle', { r: PN_R - .75, class: 'pn-pale' });   // what is left, or an empty pie
-  slices.filter(s => s.id !== 'left').forEach(s => {
-    const shape = slices.length === 1 ? add('circle', { r: PN_R })
-      : add('path', { d: `M0 0L${xy(s.from, PN_R)}A${PN_R} ${PN_R} 0 ${s.to - s.from > .5 ? 1 : 0} 1 ${xy(s.to, PN_R)}Z` });
-    shape.setAttribute('class', 'pn-slice');
-    shape.dataset.id = s.id;
-    shape.addEventListener('pointerenter', () => onPoint(s.id));
-    shape.addEventListener('pointerleave', () => onPoint(null));
-  });
-  if (slices.length > 1) slices.forEach(s => { const [x2, y2] = xy(s.from, PN_R + 1); add('line', { x1: 0, y1: 0, x2, y2, class: 'pn-cut' }); });
-  // the row's number on each slice, or just outside it when the slice is too thin to hold it
-  const out = [];
+  svg.setAttribute('viewBox', `${-cx} ${-cy} ${width} ${height}`);
+  svg.setAttribute('width', width); svg.setAttribute('height', height);
+  const O = R + PN_RIND;
+  add('path', { class: 'pn-crown', d: `M-15 ${-O + 5}L-22 ${-O - 20}Q-12 ${-O - 17} -9 ${-O - 9}L0 ${-O - 23}L9 ${-O - 9}Q12 ${-O - 17} 22 ${-O - 20}L15 ${-O + 5}Z` });
+  add('circle', { class: 'pn-rind', r: O - 1.5 });
   slices.forEach(s => {
-    const mid = (s.from + s.to) / 2, wide = s.to - s.from;
-    if (s.id === 'left') { if (wide > .1) { const [x, y] = xy(mid, slices.length === 1 ? 0 : PN_R * .62); add('text', { x, y, class: 'pn-pleft' }, 'Left'); } }
-    else if (wide >= .06) { const [x, y] = slices.length === 1 ? [0, 0] : xy(mid, PN_R * .74); add('text', { x, y, class: 'pn-num', 'data-id': s.id }, s.n); }
-    else out.push({ ...s, mid, at: mid });
+    const shape = slices.length === 1 ? { d: '', soft: 0 } : pnChamber(s.from, s.to, R);
+    const n = add(slices.length === 1 ? 'circle' : 'path', slices.length === 1 ? { r: R - 1 } : { d: shape.d, 'stroke-width': 2 * shape.soft });
+    n.setAttribute('class', s.id === 'left' ? 'pn-pale' : 'pn-slice');
+    if (s.id === 'left') return;
+    n.dataset.id = s.id;
+    n.addEventListener('pointerenter', () => onPoint(s.id));
+    n.addEventListener('pointerleave', () => onPoint(null));
   });
-  const gap = Math.min(.027, .9 / Math.max(1, out.length));   // keep neighbouring numbers apart
-  for (let pass = 0; pass < 200 && out.length > 1; pass++) {
-    out.forEach((a, i) => {
-      const b = out[(i + 1) % out.length], short = gap - (b.at - a.at + (i === out.length - 1 ? 1 : 0));
-      if (short > 1e-4) { a.at -= short / 2; b.at += short / 2; }
+  if (!slices.length) add('circle', { class: 'pn-pale', r: R - 1 });
+  labels.forEach(l => {
+    if (l.lead) add('path', { class: 'pn-lead', d: 'M' + l.lead.map(p => p.map(n => Math.round(n * 10) / 10).join(' ')).join('L') });
+    const t = add('text', { class: 'pn-label ' + (l.on ? l.id === 'left' ? 'on-pale' : 'on-slice' : 'beside ' + l.side), 'data-id': l.id });
+    l.lines.forEach((line, i) => { add('tspan', { x: l.x, y: l.y + (i - (l.lines.length - 1) / 2) * PN_LH }, t).textContent = line; });
+    if (l.lines.join(' ') !== l.full) add('title', {}, t).textContent = l.full;
+  });
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (pnRedrawPie && !$('planningView').hidden) pnRedrawPie(); });
+
+// ---------------------------------------------------------------- budget: what was really spent
+// The term's weeks, counted from its first day. There are as many as the plan counts weekly costs
+// for, so the estimates add up to the plan; the last one runs to the end of the term (4 to 10 days).
+function pnWeeks(info) {
+  return Array.from({ length: info.weeks }, (_, i) => ({ n: i + 1, start: shiftKey(info.start, 7 * i), end: i === info.weeks - 1 ? info.end : shiftKey(info.start, 7 * i + 6) }));
+}
+// Which week an amount belongs to: the one holding the middle of the week it was entered for, so
+// it stays put when the term's dates move a little. Outside the term it counts in the nearest week.
+function pnWeekOf(when, info) {
+  const day = Math.round((keyToDate(when) - keyToDate(info.start)) / 864e5) + 3;
+  const last = Math.round((keyToDate(info.end) - keyToDate(info.start)) / 864e5);
+  return { i: Math.max(0, Math.min(info.weeks - 1, Math.floor(day / 7))), outside: day < 0 || day > last };
+}
+// Where today falls: the week (from 0), or null before or after the term
+function pnThisWeek(info, today = todayKey()) {
+  if (today < info.start || today > info.end) return null;
+  return Math.min(info.weeks - 1, Math.floor(Math.round((keyToDate(today) - keyToDate(info.start)) / 864e5) / 7));
+}
+const pnUsualView = () => { const info = pnTermInfo(); return todayKey() >= info.start && pnShares(pnList('budget'), info).planned > 0 ? 'spend' : 'plan'; };
+
+// Everything the Spending page shows for week w. Per line:
+//   est      its estimate a week: its total for the term / the term's weeks (null for a one-time line)
+//   weeks    what was spent in each week, null where nothing is filled in
+//   soFar, due    spent up to and including week w, and the estimates for those weeks
+//   blanks   the weeks up to w (from 0) still to fill in. A line planned at $0 has none to chase.
+// all: the same for the lines with an estimate together. once: the one-time lines together.
+function pnSpending(lines, info, entries, w) {
+  const sum = l => l.reduce((n, v) => n + (v || 0), 0);
+  let outside = false;
+  const rows = lines.map(it => {
+    const weeks = Array(info.weeks).fill(null);
+    entries.filter(e => e.line === it.id).forEach(e => {
+      const at = pnWeekOf(e.when, info);
+      outside = outside || at.outside;
+      weeks[at.i] = (weeks[at.i] || 0) + e.amount;
+    });
+    const total = pnLineTotal(it, info), est = it.every === 'once' ? null : total / info.weeks;
+    const blanks = est > 0 ? weeks.slice(0, w + 1).map((v, i) => (v === null ? i : -1)).filter(i => i >= 0) : [];
+    return { id: it.id, name: it.name, total, est, weeks, spent: weeks[w], soFar: sum(weeks.slice(0, w + 1)), due: est === null ? null : est * (w + 1), ever: sum(weeks), blanks };
+  });
+  const weekly = rows.filter(r => r.est !== null), single = rows.filter(r => r.est === null);
+  const weeks = Array.from({ length: info.weeks }, (_, i) => ({
+    spent: weekly.every(r => r.weeks[i] === null) ? null : sum(weekly.map(r => r.weeks[i])),
+    once: sum(single.map(r => r.weeks[i])),
+    blank: weekly.filter(r => r.est > 0 && r.weeks[i] === null).length,
+  }));
+  return { rows, weeks, outside, ever: sum(rows.map(r => r.ever)), planned: sum(rows.map(r => r.total)),
+    all: { est: sum(weekly.map(r => r.est)), spent: weeks[w].spent, soFar: sum(weekly.map(r => r.soFar)), due: sum(weekly.map(r => r.due)),
+      blanks: weeks.map((x, i) => (i <= w && x.blank ? i : -1)).filter(i => i >= 0) },
+    once: { total: sum(single.map(r => r.total)), spent: sum(single.map(r => r.ever)), lines: single.length } };
+}
+const pnWhole = n => pnMoney(Math.round(n));
+const pnAbout = n => (n > 0 && n < .5 ? 'under $1' : Math.abs(n - Math.round(n)) < .005 ? pnWhole(n) : `about ${pnWhole(n)}`);
+// Typing "$212" each week for an estimate of $211.76 isn't overspending: up to 50 cents a week (and
+// 1% of the sum) counts as on estimate.
+const pnGap = (spent, plan, weeks = 1) => { const d = spent - plan; return Math.abs(d) < Math.max(.5, Math.min(.5 * weeks, plan / 100)) ? 0 : Math.round(d); };
+const pnDiff = (spent, plan, weeks) => { const d = pnGap(spent, plan, weeks); return d > 0 ? `${pnMoney(d)} over` : d < 0 ? `${pnMoney(-d)} under` : 'On estimate'; };
+const pnIsOver = (spent, plan, weeks) => pnGap(spent, plan, weeks) > 0;
+// "Week 2 isn't filled in", "Weeks 2, 3 and 5 aren't filled in", "9 weeks aren't filled in"
+function pnBlankText(blanks) {
+  const n = blanks.map(i => i + 1);
+  return n.length === 1 ? `Week ${n[0]} isn’t filled in` : n.length > 3 ? `${n.length} weeks aren’t filled in` : `Weeks ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]} aren’t filled in`;
+}
+// "$20 under so far", but never "under" while a week is missing: a gap isn't money saved
+const pnSoFarText = (r, weeks) => {
+  const said = pnDiff(r.soFar, r.due, weeks) + (pnGap(r.soFar, r.due, weeks) ? ' so far' : '');
+  if (pnIsOver(r.soFar, r.due, weeks)) return said + (r.blanks.length ? '. ' + pnBlankText(r.blanks) : '');
+  return r.blanks.length ? pnBlankText(r.blanks) : r.due > 0 || r.soFar > 0 ? said : '';
+};
+
+// One item per line and week, with an id made from both: two devices filling in different boxes
+// never touch the same item, and the same box on two devices is the same item.
+function pnSpendId(line, when) {
+  const id = `sp-${line}-${when}`;
+  if (id.length <= 64) return id;
+  let a = 5381, b = 52711;   // a very long id (from a plan file): shortened, the same way everywhere
+  for (const ch of line) { a = (a * 33 ^ ch.charCodeAt(0)) >>> 0; b = (b * 31 + ch.charCodeAt(0)) >>> 0; }
+  return `sp-${line.slice(0, 20)}-${a.toString(36)}${b.toString(36)}-${when}`;
+}
+// text: what is in the box. Empty takes the amount away; "0" is a real $0.
+function pnSetSpend(lineId, w, text) {
+  const line = planning.items[lineId], info = pnTermInfo();
+  if (!line) return;
+  const [keep, ...more] = pnList('spend').filter(e => e.line === lineId && pnWeekOf(e.when, info).i === w);
+  more.forEach(e => { delete planning.items[e.id]; });   // two in one week after the dates moved: the box holds their sum
+  if (!/\d/.test(text)) { if (keep) delete planning.items[keep.id]; }
+  else {
+    const when = pnWeeks(info)[w].start, id = keep ? keep.id : pnSpendId(lineId, when);
+    planning.items[id] = { ...(keep || { id, term: pnTermKey(), type: 'spend', order: 0, line: lineId, when }), name: line.name, amount: pnNumber(text) };
+  }
+  pnSaveSoon();
+}
+
+function pnSpend(body) {
+  const info = pnTermInfo(), weeks = pnWeeks(info), lines = pnList('budget');
+  const current = pnThisWeek(info), early = todayKey() < info.start;
+  const w = pnWeek === null ? (current === null ? (early ? 0 : weeks.length - 1) : current) : Math.min(pnWeek, weeks.length - 1);
+  const day = k => { const d = keyToDate(k); return `${MO[d.getMonth()]} ${d.getDate()}`; };
+  const span = x => { const a = day(x.start), b = day(x.end); return a.split(' ')[0] === b.split(' ')[0] ? `${a} – ${b.split(' ')[1]}` : `${a} – ${b}`; };
+  const go = (i, focus) => { pnFlush(); pnWeek = i; renderPlanning(); const n = focus && $('pnBody').querySelector(focus); if (n && !n.disabled) n.focus(); };
+
+  // the week, and a way to the others
+  const head = el('div', 'pn-week');
+  const arrow = (id, name, path, to) => {
+    const b = el('button', 'icon-btn'); b.type = 'button'; b.id = id;
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
+    b.setAttribute('aria-label', name);
+    b.disabled = to < 0 || to >= weeks.length;
+    b.addEventListener('click', () => go(to, '#' + id));
+    return b;
+  };
+  const title = el('div', 'pn-wtitle');
+  const long = Math.round((keyToDate(weeks[w].end) - keyToDate(weeks[w].start)) / 864e5) + 1;
+  title.append(el('h3', null, `Week ${w + 1}`), el('p', null, span(weeks[w]) + (long === 7 ? '' : ` · the last week, ${long} days`)));
+  head.append(arrow('pnWPrev', 'Previous week', 'M15 5l-7 7 7 7', w - 1), title, arrow('pnWNext', 'Next week', 'M9 5l7 7-7 7', w + 1));
+  if (current !== null && w !== current) head.append(pnBtn('Back to this week', () => go(null, '#pnWPrev'), 'small pn-now'));
+  body.append(head);
+  const when = early ? `The term starts ${day(info.start)}. You can already fill in weeks you have paid for.`
+    : current === null ? `The term ended ${day(info.end)}. You can still fill in any week.`
+    : w > current ? 'This week hasn’t started yet.' : '';
+  if (when) body.append(el('p', 'pn-note', when));
+
+  const stats = el('div', 'pn-sum');
+  const stat = label => { const d = el('div', 'pn-stat'), b = el('b'), s = el('small'); d.append(el('span', null, label), b, s); stats.append(d); return { b, s }; };
+  const sWeek = stat(w === current ? 'Spent this week' : `Spent in week ${w + 1}`), sFar = stat(`Spent by the end of week ${w + 1}`), sLeft = stat(info.total ? 'Left of your total budget' : 'Left of what you planned');
+  body.append(stats);
+
+  // one row per category
+  const table = el('div', 'pn-spend');
+  const names = el('div', 'pn-srow pn-shead'); names.setAttribute('aria-hidden', 'true');
+  ['Category', 'Spent', w === current ? 'This week' : `Week ${w + 1}`, `Weeks 1 to ${w + 1}`].forEach(t => names.append(el('span', null, t)));
+  if (!w) names.lastChild.textContent = 'Week 1';
+  table.append(names);
+  const cells = new Map();
+  const first = pnSpending(lines, info, pnList('spend'), w);
+  lines.forEach((it, n) => {
+    const row = el('div', 'pn-srow'), r = first.rows[n];
+    const name = el('div', 'pn-sname');
+    name.append(el('b', null, it.name), el('span', null, r.est === null ? `${pnMoney(r.total)} one time` : `${pnAbout(r.est)} a week`));
+    const box = el('label', 'pn-money pn-paid'), input = el('input');
+    input.type = 'text'; input.inputMode = 'decimal'; input.autocomplete = 'off'; input.enterKeyHint = 'next';
+    const shown = v => (v === null ? '' : v.toLocaleString('en-CA', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }));
+    input.value = shown(r.spent);
+    input.setAttribute('aria-label', `Spent on ${it.name}, week ${w + 1}`);
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('input', () => { pnSetSpend(it.id, w, input.value); paint(); });
+    input.addEventListener('blur', () => { input.value = /\d/.test(input.value) ? shown(pnNumber(input.value)) : ''; });
+    input.addEventListener('keydown', e => {   // Enter: on to the next box
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const all = [...table.querySelectorAll('.pn-paid input')], next = all[all.indexOf(input) + 1];
+      if (next) next.focus(); else input.blur();
+    });
+    box.append(el('span', null, '$'), input);
+    const week = el('span', 'pn-sweek'), far = el('div', 'pn-sfar'), farSum = el('b'), farText = el('span');
+    far.append(farSum, farText);
+    cells.set(it.id, { week, farSum, farText });
+    row.append(name, box, week, far);
+    table.append(row);
+  });
+  body.append(table);
+
+  const past = el('details', 'pn-past');
+  past.open = pnOpen.has('weeks');
+  past.addEventListener('toggle', () => { past.open ? pnOpen.add('weeks') : pnOpen.delete('weeks'); });
+  const pastSum = el('summary'), pastList = el('div', 'pn-pastlist');
+  past.append(pastSum, pastList);
+  const until = current === null ? (early ? 0 : weeks.length) : current + 1;   // the weeks that have begun
+  if (until > 1) body.append(past);
+
+  // where the estimates come from, with a category of your own as the example
+  const ex = lines.find(l => l.every === 'month' && l.amount > 0) || lines.find(l => l.every === 'week' && l.amount > 0);
+  if (ex) {
+    const t = pnLineTotal(ex, info);
+    body.append(el('p', 'pn-note pn-how', `Estimates come from your plan: what a category costs over the term, split evenly over its ${info.weeks} weeks. ${ex.name} is `
+      + (ex.every === 'month' ? `${pnMoney(ex.amount)} × ${info.months} months = ${pnMoney(t)}, and ${pnMoney(t)} ÷ ${info.weeks} is ${pnAbout(t / info.weeks)} a week.` : `${pnMoney(ex.amount)} a week, ${pnMoney(t)} in all.`)
+      + ' If you change the plan, the estimates for past weeks change too.'));
+  }
+  body.append(el('p', 'pn-note', 'Leave a box empty if you don’t know yet. Type 0 if you spent nothing.'));
+  if (first.outside) body.append(el('p', 'pn-note', 'Some amounts were entered for dates that are now outside the term. They are counted in the first or last week.'));
+
+  // the sums follow the boxes without redrawing them
+  function paint() {
+    const s = pnSpending(pnList('budget'), info, pnList('spend'), w), a = s.all;
+    const say = (node, text, over) => { node.textContent = text; node.classList.toggle('over', !!over); };
+    s.rows.forEach(r => {
+      const c = cells.get(r.id);
+      if (!c) return;
+      if (r.est === null) {
+        say(c.week, r.spent === null ? '' : 'One-time cost');
+        c.farSum.textContent = `${pnMoney(r.ever)} of ${pnMoney(r.total)}`;
+        say(c.farText, pnIsOver(r.ever, r.total) ? `${pnDiff(r.ever, r.total)} the whole amount` : r.ever ? `${pnMoney(Math.round((r.total - r.ever) * 100) / 100)} left` : 'Nothing entered yet', pnIsOver(r.ever, r.total));
+        return;
+      }
+      say(c.week, r.spent === null ? (r.est > 0 ? 'Not filled in' : '') : pnDiff(r.spent, r.est), r.spent !== null && pnIsOver(r.spent, r.est));
+      c.week.classList.toggle('blank', r.spent === null);
+      c.farSum.textContent = `${pnWhole(r.soFar)} of ${pnWhole(r.due)}`;
+      say(c.farText, pnSoFarText(r, w + 1), pnIsOver(r.soFar, r.due, w + 1));
+    });
+    // a line under a big number: what it is out of, then how that is going
+    const under = (node, of, text, over, ...more) => {
+      node.textContent = `of ${of}`;
+      const add = (t, cls) => { if (t) node.append(' · ', el('span', cls, t)); };
+      add(text, over ? 'over' : '');
+      more.forEach(t => add(t));
+    };
+    const blank = s.weeks[w].blank, once = s.weeks[w].once;
+    const over = a.spent !== null && pnIsOver(a.spent, a.est);
+    sWeek.b.textContent = pnMoney(a.spent || 0);
+    under(sWeek.s, pnAbout(a.est), over || (!blank && a.est > 0) ? pnDiff(a.spent || 0, a.est) : '', over,
+      blank ? `${blank} still to fill in` : '', once ? `plus ${pnMoney(once)} one-time` : '');
+    sFar.b.textContent = pnWhole(a.soFar);
+    under(sFar.s, pnWhole(a.due), pnSoFarText(a, w + 1), pnIsOver(a.soFar, a.due, w + 1), s.once.lines ? 'one-time costs not counted' : '');
+    const base = info.total || s.planned;
+    sLeft.b.textContent = pnWhole(base - s.ever);
+    sLeft.b.classList.toggle('over', base - s.ever < 0);
+    sLeft.s.textContent = `${pnWhole(s.ever)} of ${pnWhole(base)} spent in all weeks${s.once.lines ? ', with one-time costs' : ''}`;
+
+    const gaps = s.weeks.slice(0, until).filter(x => x.blank).length;
+    pastSum.textContent = '';
+    pastSum.append(el('b', null, 'All weeks so far'), el('span', null, gaps ? `${gaps} of ${until} not fully filled in` : 'all filled in'));
+    const most = Math.max(a.est, ...s.weeks.slice(0, until).map(x => x.spent || 0)) || 1;
+    pastList.textContent = '';
+    pastList.append(el('p', 'pn-note', 'The line across each bar is the week’s estimate. One-time costs are left out.'));
+    s.weeks.slice(0, until).forEach((x, i) => {
+      const b = el('button', 'pn-pweek'); b.type = 'button';
+      if (i === w) b.setAttribute('aria-current', 'true');
+      const bar = el('span', 'pn-pbar'), fill = el('i'), mark = el('u');
+      fill.style.width = (x.spent || 0) / most * 100 + '%'; mark.style.left = a.est / most * 100 + '%';
+      bar.append(fill, mark);
+      const overIt = x.spent !== null && pnIsOver(x.spent, a.est);
+      const said = el('span', 'pn-psaid', x.spent === null && x.blank ? 'Not filled in' : (overIt || !x.blank ? pnDiff(x.spent || 0, a.est) : '') + (x.blank ? `${overIt ? ', ' : ''}${x.blank} blank` : ''));
+      said.classList.toggle('over', overIt);
+      const label = el('span', 'pn-pname'); label.append(el('b', null, `Week ${i + 1}`), el('span', null, span(weeks[i])));
+      b.append(label, bar, el('b', 'pn-pspent', x.spent === null ? '' : pnWhole(x.spent)), said);
+      b.addEventListener('click', () => { go(i, '#pnWNext'); $('pnBody').querySelector('.pn-week').scrollIntoView({ block: 'nearest' }); });
+      pastList.append(b);
     });
   }
-  out.forEach(s => {
-    const [x1, y1] = xy(s.mid, PN_R + 1), [x2, y2] = xy(s.at, PN_R + 7), [x, y] = xy(s.at, PN_R + 17);
-    add('line', { x1, y1, x2, y2, class: 'pn-lead' });
-    add('text', { x, y, class: 'pn-num out' }, s.n);
-  });
+  paint();
 }
 
 function pnBudget(body) {
+  const lines = pnList('budget');
+  if (!lines.length) { pnPlan(body); return; }
+  const view = pnView || pnUsualView();
+  const seg = el('div', 'seg pn-view');
+  seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Budget page');
+  [['spend', 'Spending'], ['plan', 'Plan']].forEach(([id, name]) => {
+    const b = pnBtn(name, () => { pnFlush(); pnView = id; pnWeek = null; renderPlanning(); $('pnBody').querySelector(`[data-pnview="${id}"]`).focus(); }, 'plain');
+    b.dataset.pnview = id;
+    b.setAttribute('aria-pressed', String(view === id));
+    seg.append(b);
+  });
+  body.append(seg);
+  (view === 'spend' ? pnSpend : pnPlan)(body);
+}
+
+// The plan: the total, the pie, and what each category should cost
+function pnPlan(body) {
   const info = pnTermInfo();
   const lines = pnList('budget');
 
@@ -381,7 +768,7 @@ function pnBudget(body) {
   const left = stat('Left over', el('b'));
   const fig = el('div', 'pn-fig');
   const pie = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  pie.setAttribute('viewBox', '-138 -138 276 276'); pie.setAttribute('class', 'pn-pie'); pie.setAttribute('role', 'img');
+  pie.setAttribute('class', 'pn-pie'); pie.setAttribute('role', 'img');
   const note = el('p', 'pn-note');
 
   const table = el('div', 'pn-budget');
@@ -393,9 +780,8 @@ function pnBudget(body) {
     cells.forEach((c, key) => c.row.classList.toggle('on', key === lit));
     pie.querySelectorAll('[data-id]').forEach(n => n.classList.toggle('on', n.dataset.id === lit));
   };
-  lines.forEach((it, i) => {
+  lines.forEach(it => {
     const row = el('div', 'pn-line');
-    const key = el('span', 'pn-key', String(i + 1)); key.setAttribute('aria-hidden', 'true');   // the number on its slice
     row.addEventListener('pointerenter', () => point(it.id));
     row.addEventListener('pointerleave', () => point(null));
     row.addEventListener('focusin', () => point(it.id));
@@ -404,17 +790,17 @@ function pnBudget(body) {
     every.addEventListener('change', () => { pnSet(it.id, 'every', every.value); paint(); });
     const tot = el('span', 'pn-ltotal');
     const pct = el('span', 'pn-pct'); pct.setAttribute('role', 'img');
-    cells.set(it.id, { row, key, tot, pct });
-    row.append(key,
+    cells.set(it.id, { row, tot, pct });
+    row.append(
       pnText(it.name, 'Category', v => { pnSet(it.id, 'name', v); paint(); }, { required: true, cls: 'pn-name' }),
       pnMoneyBox(it.amount, `Amount: ${it.name}`, n => { pnSet(it.id, 'amount', n); paint(); }),
       every, tot, pct,
-      pnDel(it.name, () => pnDelete([it.id], `“${it.name}”`)));
+      pnDel(it.name, () => pnDelete([it.id, ...pnList('spend').filter(s => s.line === it.id).map(s => s.id)], `“${it.name}”`)));
     table.append(row);
   });
   const rest = el('div', 'pn-line pn-rest');
   const restTot = el('span', 'pn-ltotal'), restPct = el('span', 'pn-pct');
-  rest.append(el('span', 'pn-key pale'), el('span', 'pn-name', 'Left'), restTot, restPct);
+  rest.append(el('span', 'pn-name', 'Left'), restTot, restPct);
   table.append(rest);
 
   // the sums update as you type, without redrawing the boxes
@@ -426,7 +812,6 @@ function pnBudget(body) {
     rows.forEach(r => {
       const c = cells.get(r.id);
       if (!c) return;
-      c.key.classList.toggle('none', !(r.total > 0));
       c.tot.textContent = pnMoney(r.total);
       c.pct.textContent = pnPct(r.share);
       c.pct.title = `${pnPct(r.share)} ${ofWhat}`;
@@ -439,8 +824,8 @@ function pnBudget(body) {
     rest.hidden = !(spare > 0);
     restTot.textContent = pnMoney(spare);
     restPct.textContent = now.total ? pnPct(spare / now.total) : '';
-    pnDrawPie(pie, pnPieSlices(sums, now.total), point);
-    point(lit);
+    pnRedrawPie = () => { pnDrawPie(pie, pnPieSlices(sums, now.total), fig.clientWidth || 358, point); point(lit); };
+    if (fig.isConnected || !lines.length) pnRedrawPie();   // the first time, once it is on the page (renderPlanning)
     pie.setAttribute('aria-label', !(p > 0) ? 'Pie chart: nothing planned yet'
       : `Pie chart of ${over || !now.total ? 'what is planned' : 'your total budget'}: `
         + rows.filter(r => r.total > 0).map(r => `${r.name} ${pnPct(r.total / (spare > 0 ? now.total : p))}`).join(', ')
@@ -451,14 +836,15 @@ function pnBudget(body) {
     else note.append(`That leaves about ${pnMoney(Math.floor(spare / now.weeks))} a week for anything not listed.`);
   }
 
-  body.append(sum);
   if (lines.length) {
-    const split = el('div', 'pn-split');
-    fig.append(pie, note);
-    split.append(fig, table);
-    body.append(split);
+    const top = el('div', 'pn-top');
+    const side = el('div', 'pn-topside');
+    fig.append(pie);
+    side.append(sum, note);
+    top.append(side, fig);
+    body.append(top, table);
   } else {
-    body.append(note);
+    body.append(sum, note);
     const btns = [pnBtn('Start with the usual categories', () => {
       PN_BUDGET_START.forEach(([name, every]) => pnAdd('budget', { name, every, amount: 0 }));
       renderPlanning();

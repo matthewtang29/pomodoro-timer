@@ -270,7 +270,7 @@
       const pieces = (list, total) => g(`(() => { const l = ${JSON.stringify(list)}; return pnPieSlices(pnShares(l, { total: ${total}, weeks: 10, months: 4 }), ${total}); })()`);
       const round = l => l.map(x => [x.id, Math.round(x.from * 1000) / 1000, Math.round(x.to * 1000) / 1000]);
       eq('slices in row order, $0 skipped, then what is left', round(pieces(plan, 1000)), [['rent', 0, .4], ['food', .4, .6], ['trip', .6, .65], ['left', .65, 1]]);
-      eq('  numbered like the rows', pieces([plan[3], plan[0]], 1000).map(x => x.n), [2, undefined]);
+      eq('  named after their rows', pieces(plan, 1000).map(x => x.name), ['rent', 'food', 'trip', 'Left']);
       eq('over budget: shares of the plan, no "left"', round(pieces([line('a', 300, 'once'), line('b', 100, 'once')], 200)), [['a', 0, .75], ['b', .75, 1]]);
       eq('spent exactly: no "left"', round(pieces([line('a', 200, 'once')], 200)), [['a', 0, 1]]);
       eq('nothing planned: no slices, or all of it left', [pieces([line('a', 0, 'once')], 0), pieces([], 0), round(pieces([line('a', 0, 'once')], 50))], [[], [], [['left', 0, 1]]]);
@@ -286,7 +286,8 @@
       const said = () => pie().getAttribute('aria-label');
       const type = (box, v) => { box.value = v; box.dispatchEvent(new w.Event('input', { bubbles: true })); };
       eq('each row has its percentage, and says what it is a share of', [shown(0), shown(1)], [['40%', '40% of your total budget'], ['5%', '5% of your total budget']]);
-      eq('the numbers on the rows are the numbers on the slices', [[row(0), row(1)].map(x => x.querySelector('.pn-key').textContent), [...pie().querySelectorAll('.pn-num')].map(x => x.textContent)], [['1', '2'], ['1', '2']]);
+const names = () => [...pie().querySelectorAll('.pn-label')].map(x => [...x.querySelectorAll('tspan')].map(t => t.textContent).join(' ')).sort();
+      eq('each slice carries its name, with no numbers as keys', [names(), $('pnBody').querySelectorAll('.pn-key, .pn-num').length], [['Left', 'Rent', 'Trip'], 0]);
       eq('the pie in words', said(), 'Pie chart of your total budget: Rent 40%, Trip 5%, left 55%');
       eq('the "Left" row', row(2).textContent, 'Left$55055%');
       row(0).dispatchEvent(new w.Event('pointerenter'));
@@ -312,10 +313,141 @@
       ok('  and the note says so', /share of what you have planned/.test($('pnBody').querySelector('.pn-note').textContent));
       type(row(1).querySelector('.pn-money input'), '0');
       eq('a $0 line has no slice, and one line on its own is a whole circle', [...pie().querySelectorAll('.pn-slice')].map(x => x.tagName), ['circle']);
-      ok('  its number is an outline', row(1).querySelector('.pn-key').classList.contains('none'));
+      eq('  with its name on it', names(), ['Rent']);
       type(row(0).querySelector('.pn-money input'), '0');
       eq('all $0: an empty pie that says so', [pie().querySelectorAll('.pn-slice').length, said()], [0, 'Pie chart: nothing planned yet']);
       box.blur();   // an open text box keeps the weekly recap away, tested below
+      g("planning.items = {}; savePlanning()");
+
+      // where the names go: 12 lines, tiny slices, long names, at a phone's and a computer's width
+      const LONG = 'Replacement parts, tools and other small things for the workshop bench';
+      for (const width of [300, 358, 680]) {
+        const many = [900, 300, 60, 45, 12, 5, 35, 90, 25, 6, 220, 3].map((a, i) => ({ ...line('l' + i, a, 'once'), name: i === 4 ? LONG : ['Rent', 'Groceries', 'Climbing gym', 'Bus and train', '', 'Trip', 'Phone', 'Subscriptions', 'Haircuts', 'Laundry', 'Textbooks', 'Supercalifragilisticexpialidocious'][i] }));
+        const lay = g(`(() => { const l = ${JSON.stringify(many)}; return pnPieLayout(pnPieSlices(pnShares(l, { total: 2500, weeks: 10, months: 4 }), 2500), ${width}, { on: '600 16px sans-serif', by: '500 14px sans-serif' }); })()`);
+        const beside = lay.labels.filter(l => l.lead);
+        const clash = beside.some((a, i) => beside.some((b, j) => j > i && a.side === b.side && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - .01));
+        const out = beside.some(l => { const x = lay.cx + l.x; return (l.side === 'left' ? x - l.w : width - x - l.w) < -.5 || l.y - l.h / 2 < -lay.cy - .5 || l.y + l.h / 2 > lay.height - lay.cy + .5; });
+        eq(`names round the pie at ${width}px: all 13 there, none overlap, none run off`, [lay.labels.length, clash, out], [13, false, false]);
+      }
+    }
+
+    // ------------------------------------------------------------ planning.js: weekly spending (made-up numbers)
+    group('Planning: what was really spent, week by week');
+    {
+      const info = (start, end, weeks, months = 4, total = 0) => ({ start, end, weeks, months, total });
+      const T = info('2031-01-01', '2031-04-30', 17);
+      const call = (fn, ...a) => g(`${fn}(${a.map(x => JSON.stringify(x)).join(', ')})`);
+      const weeks = call('pnWeeks', T);
+      eq('17 weeks, back to back, the last one runs to the end of the term', [weeks.length, weeks[0], weeks[1].start, weeks[16]], [17, { n: 1, start: '2031-01-01', end: '2031-01-07' }, '2031-01-08', { n: 17, start: '2031-04-23', end: '2031-04-30' }]);
+      eq('a short last week', call('pnWeeks', info('2031-01-01', '2031-01-18', 3))[2], { n: 3, start: '2031-01-15', end: '2031-01-18' });
+      eq('which week today is', ['2030-12-31', '2031-01-01', '2031-01-07', '2031-01-08', '2031-04-30', '2031-05-01'].map(d => call('pnThisWeek', T, d)), [null, 0, 0, 1, 16, null]);
+      eq('the week over a clock change', call('pnThisWeek', T, '2031-03-12'), 10);
+      eq('an amount stays in its week; outside the term it goes to the nearest', ['2031-01-08', '2030-12-01', '2031-06-01'].map(d => call('pnWeekOf', d, T)), [{ i: 1, outside: false }, { i: 0, outside: true }, { i: 16, outside: true }]);
+      eq('the term now starts two days later or earlier: week 2 is still week 2', ['2031-01-03', '2030-12-30'].map(d => call('pnWeekOf', '2031-01-08', { ...T, start: d }).i), [1, 1]);
+
+      const lines = [{ id: 'gas', name: 'Gas', amount: 110, every: 'month' }, { id: 'food', name: 'Food', amount: 50, every: 'week' }, { id: 'books', name: 'Books', amount: 200, every: 'once' }, { id: 'free', name: 'Free', amount: 0, every: 'week' }];
+      const e = (line, n, amount) => ({ line, when: weeks[n].start, amount });
+      let s = call('pnSpending', lines, T, [e('gas', 0, 20), e('gas', 2, 40), e('food', 0, 50), e('food', 1, 50), e('food', 2, 0), e('books', 1, 120), e('gone', 0, 999)], 2);
+      const r = id => s.rows.find(x => x.id === id);
+      near('weekly estimate: $110 a month × 4 months / 17 weeks', r('gas').est, 440 / 17, .001);
+      near('  what it should be by the end of week 3', r('gas').due, 3 * 440 / 17, .001);
+      eq('  spent so far, and the week left blank', [r('gas').soFar, r('gas').blanks], [60, [1]]);
+      eq('$0 is filled in, not blank', [r('food').spent, r('food').soFar, r('food').blanks], [0, 100, []]);
+      eq('a one-time cost has no weekly estimate; the whole amount counts', [r('books').est, r('books').ever, s.once], [null, 120, { total: 200, spent: 120, lines: 1 }]);
+      eq('a line planned at $0 is never "missing"', r('free').blanks, []);
+      eq('all together: one-time costs and deleted categories left out', [s.all.soFar, s.all.spent, s.all.blanks, s.ever], [160, 40, [1], 280]);
+      const say = (x, n) => call('pnSoFarText', x, n);
+      eq('a gap never reads as money saved', say(r('gas'), 3), 'Week 2 isn’t filled in');
+      eq('  over is said even with gaps', say({ soFar: 100, due: 60, blanks: [1, 2] }, 3), '$40 over so far. Weeks 2 and 3 aren’t filled in');
+      eq('  nothing missing: under, on and over', [say({ soFar: 50, due: 60, blanks: [] }, 3), say({ soFar: 848, due: 847.06, blanks: [] }, 4), say({ soFar: 68, due: 60, blanks: [] }, 3)], ['$10 under so far', 'On estimate', '$8 over so far']);
+      eq('this week in words', [[34, 25.88], [20, 25], [25.9, 26]].map(x => call('pnDiff', ...x)), ['$8 over', '$5 under', 'On estimate']);
+      lines[0].amount = 220;
+      s = call('pnSpending', lines, T, [e('gas', 0, 20)], 0);
+      near('a changed plan changes the estimate, not what was spent', r('gas').est, 880 / 17, .001);
+      eq('', r('gas').spent, 20);
+      eq('no lines: no NaN', call('pnSpending', [], T, [], 0).all, { est: 0, spent: null, soFar: 0, due: 0, blanks: [] });
+      const ids = [call('pnSpendId', 'a', '2031-01-01'), call('pnSpendId', 'x'.repeat(64), '2031-01-01'), call('pnSpendId', 'x'.repeat(63) + 'y', '2031-01-01')];
+      ok('one id per category and week, short enough for the cloud', ids[0] === 'sp-a-2031-01-01' && ids.every(i => i.length <= 64) && ids[1] !== ids[2], ids);
+      const clean = it => Object.keys(g(`cleanPlanning({ items: { s1: ${JSON.stringify({ id: 's1', term: '2031-winter', type: 'spend', name: 'Gas', line: 'gas', when: '2031-01-01', amount: 5, order: 0, ...it })} } }).items`)).length;
+      eq('loading keeps good entries, $0 too, and drops broken ones', [clean({}), clean({ amount: 0 }), clean({ amount: '5' }), clean({ amount: -1 }), clean({ when: 'soon' }), clean({ line: null })], [1, 1, 0, 0, 0, 0]);
+
+      // on the page: an 8-week term, today (Wed 17 Jun) in week 4
+      g(`planning.items = {}; pnGo({ year: 2026, season: 'spring', tab: 'budget' }); pnSetTerm('start', '2026-05-27'); pnSetTerm('end', '2026-07-21'); showTab('planning'); renderPlanning()`);
+      ok('no categories yet: the plan, with a way to start', !$('pnBody').querySelector('.pn-view') && /No budget lines yet/.test($('pnBody').textContent));
+      g(`pnAdd('budget', { name: 'Gas', amount: 30, every: 'week' }); pnAdd('budget', { name: 'Books', amount: 200, every: 'once' }); renderPlanning()`);
+      const body = $('pnBody'), q = x => body.querySelector(x), rows = () => [...body.querySelectorAll('.pn-srow:not(.pn-shead)')];
+      const box = n => rows()[n].querySelector('input'), week = n => rows()[n].querySelector('.pn-sweek').textContent, far = n => rows()[n].querySelector('.pn-sfar').textContent;
+      const type = (b, v) => { b.value = v; b.dispatchEvent(new w.Event('input', { bubbles: true })); };
+      const spends = () => Object.values(g('planning').items).filter(i => i.type === 'spend');
+      const title = () => q('.pn-wtitle').textContent;
+      eq('opens on this week', [title(), !!q('.pn-now')], ['Week 4Jun 17 – 23', false]);
+      eq('nothing filled in yet: says so', [box(0).value, week(0), far(0)], ['', 'Not filled in', '$0 of $120Weeks 1 to 4'.replace('Weeks 1 to 4', '4 weeks aren’t filled in')]);
+      let b = box(0);
+      b.focus(); type(b, '385'); b.setSelectionRange(1, 1); type(b, '38'); b.setSelectionRange(1, 1);
+      ok('typing keeps the box and the cursor', b.isConnected && b === w.document.activeElement && b.selectionStart === 1);
+      eq('  the words follow', [week(0), far(0)], ['$8 over', '$38 of $1203 weeks'.replace('3 weeks', 'Weeks 1, 2 and 3 aren’t filled in')]);
+      eq('  one entry, for this category and week', spends().map(x => [x.type, x.term, x.name, x.when, x.amount]), [['spend', '2026-spring', 'Gas', '2026-06-17', 38]]);
+      eq('  a number keypad', b.inputMode, 'decimal');
+      b.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      ok('Enter goes to the next box', w.document.activeElement === box(1));
+      type(box(1), '120'); box(1).blur();
+      eq('a one-time cost: against the whole amount', far(1), '$120 of $200$80 left');
+      ok('  and not in the week’s total', /^\$38/.test(q('.pn-stat b').textContent) && /plus \$120 one-time/.test(q('.pn-stat small').textContent), q('.pn-stat').textContent);
+      type(box(0), '0'); eq('0 is $0 spent', [week(0), spends().length], ['$30 under', 2]);
+      type(box(0), ''); eq('empty takes the entry away', [week(0), spends().length], ['Not filled in', 1]);
+      type(box(0), 'abc'); eq('letters are not an amount', spends().length, 1);
+      q('#pnWPrev').click();
+      eq('back a week', [title(), box(0).value, !!q('.pn-now')], ['Week 3Jun 10 – 16', '', true]);
+      type(box(0), '25.5'); box(0).dispatchEvent(new w.Event('blur'));
+      eq('  cents kept', [box(0).value, week(0)], ['25.50', '$5 under'.replace('$5', '$4')]);
+      q('.pn-now').click(); eq('"Back to this week"', title(), 'Week 4Jun 17 – 23');
+      for (let i = 0; i < 4; i++) q('#pnWNext').click();
+      eq('the last week is the end', [title(), q('#pnWNext').disabled], ['Week 8Jul 15 – 21', true]);
+
+      q('[data-pnview="plan"]').click();
+      ok('the plan and the pie are one press away', !!q('.pn-pie') && !q('.pn-week'));
+      g(`pnSet(pnList('budget')[0].id, 'name', 'Petrol')`);
+      q('.pn-line .pn-del').click();
+      eq('deleting a category takes its entries along', spends().map(x => x.name), ['Books']);
+      [...w.document.querySelectorAll('button')].filter(x => x.textContent === 'Undo').pop().click();
+      eq('  Undo brings them back', spends().map(x => x.amount).sort(), [120, 25.5]);
+      q('[data-pnview="spend"]').click(); q('#pnWPrev').click();
+      eq('renamed: the amount is still there', [rows().map(x => x.querySelector('.pn-sname b').textContent).includes('Petrol'), rows().map(x => x.querySelector('input').value).sort()], [true, ['', '25.50']]);
+
+      // the term moves a whole week later: both amounts stay, one of them now before the term
+      const before = spends().reduce((n, x) => n + x.amount, 0);
+      g(`pnSetTerm('start', '2026-06-17'); pnGo({})`);
+      ok('changed term dates lose nothing, and the page says where early amounts went', /outside the term/.test(body.textContent) && spends().reduce((n, x) => n + x.amount, 0) === before);
+      eq('  they are in week 1', rows().map(x => x.querySelector('input').value).sort(), ['120', '25.50']);
+      const petrol = rows().findIndex(x => /Petrol/.test(x.textContent)), lineId = g(`pnList('budget')`).find(x => x.name === 'Petrol').id;
+      g(`planning.items.dup = { id: 'dup', term: '2026-spring', type: 'spend', name: 'Petrol', line: '${lineId}', when: '2026-06-17', amount: 10, order: 0 }; renderPlanning()`);
+      eq('two amounts landing in one week are added up', box(petrol).value, '35.50');
+      type(box(petrol), '40');
+      eq('  and typing over them leaves one', spends().filter(x => x.line === lineId).map(x => x.amount), [40]);
+      box(petrol).blur();
+
+      g(`pnSetTerm('start', '2026-07-01'); pnGo({ season: 'spring' })`);
+      ok('before the term: the plan opens', !!q('.pn-pie'));
+      q('[data-pnview="spend"]').click();
+      ok('  spending opens on week 1 and says when it starts', /^Week 1Jul 1/.test(title()) && /The term starts Jul 1/.test(body.textContent), title());
+      g(`pnSetTerm('start', '2026-04-01'); pnSetTerm('end', '2026-06-10'); pnGo({ season: 'spring' })`);
+      ok('after the term: the last week, and says it ended', /^Week 10/.test(title()) && /The term ended Jun 10/.test(body.textContent), title());
+      eq('a category added mid-term has earlier weeks to fill in, not money saved', g(`(() => { pnAdd('budget', { name: 'New', amount: 10, every: 'week' }); renderPlanning(); return [...document.querySelectorAll('.pn-srow')].find(x => /New/.test(x.textContent)).querySelector('.pn-sfar span').textContent; })()`), '10 weeks aren’t filled in');
+
+      // arrives while a box is open: shown once it is left
+      b = box(0); b.focus();
+      g(`planning.items.late = { id: 'late', term: '2026-spring', type: 'budget', name: 'From the phone', amount: 5, every: 'week', order: 99 }; refreshPlanning()`);
+      ok('an update while typing waits', b.isConnected && !/From the phone/.test(body.textContent));
+      b.blur(); b.dispatchEvent(new w.FocusEvent('focusout', { bubbles: true }));   // (a page in the background sends none itself)
+      for (let i = 0; i < 60 && !/From the phone/.test(body.textContent); i++) await new Promise(r => setTimeout(r, 50));
+      ok('  then shows', /From the phone/.test(body.textContent));
+
+      // a backup, there and back
+      g('pnFlush()');
+      const kept = JSON.stringify(spends()), copy = JSON.parse(JSON.stringify(g('planning')));
+      g('planning.items = {}; savePlanning()');
+      await restoreFile({ app: 'pomodoro', version: 1, analytics: { v: 1, days: {} }, planning: copy });
+      ok('a backup brings every entry back', kept.length > 10 && JSON.stringify(spends().map(({ u, ...x }) => x)) === JSON.stringify(JSON.parse(kept).map(({ u, ...x }) => x)), spends());
       g("planning.items = {}; savePlanning()");
     }
     g("showTab('timer')");
@@ -714,7 +846,9 @@
     eq('not over another dialog', g('Recap.canShow()'), false);
     set("$('qaDialog').close(); $('themeMenu').hidden = false;");
     eq('not over Settings', g('Recap.canShow()'), false);
-    set("$('themeMenu').hidden = true; document.activeElement.blur(); Recap.check();");
+    set("$('themeMenu').hidden = true; document.activeElement.blur();");
+    setNow(fakeNow + 61000);   // it looked while there was nothing yet: that holds for a minute, and this clock stands still
+    set("Recap.check();");
     eq('it opens on the finished week', w.document.querySelectorAll('dialog.recap[open]').length, 1);
     eq('...and is not marked as seen until it is closed', g('Recap.seen'), '');
     set('Recap.close()');
