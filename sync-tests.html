@@ -674,22 +674,42 @@
     check('no deletion markers created', JSON.stringify(lsTomb()) === tombBefore, [tombBefore, lsTomb()]);
   }
 
-  // ---------------------------------------------------------------- weekly spending, with real restarts
-  // Devices here are the app started in a frame, with storage that survives a restart. "old" is the
-  // version from before weekly spending: cleanPlanning() doesn't know the type, sync.js doesn't look
-  // for entries that went missing.
+  // ---------------------------------------------------------------- spending, with real restarts
+  // Devices here are the app started in a frame, with storage that survives a restart. Two old ones:
+  //   v139   spending typed once a week (type 'spend'). It doesn't know 'buy', and its pnSetSpend, kept
+  //          below as it was, merges and deletes the entries that fall in one week.
+  //   v137   knows neither type, and sync.js doesn't look for entries that went missing.
   async function spending(errors) {
+    const V139 = `
+;const pnWeekOf = (when, info) => {
+  const day = Math.round((keyToDate(when) - keyToDate(info.start)) / 864e5) + 3;
+  const last = Math.round((keyToDate(info.end) - keyToDate(info.start)) / 864e5);
+  return { i: Math.max(0, Math.min(info.weeks - 1, Math.floor(day / 7))), outside: day < 0 || day > last };
+};
+function pnSetSpend(lineId, w, text, month) {
+  const line = planning.items[lineId], info = pnTermInfo();
+  if (!line) return;
+  const [keep, ...more] = pnList('spend').filter(e => e.line === lineId && pnWeekOf(e.when, info).i === w);
+  more.forEach(e => { delete planning.items[e.id]; });
+  if (!/\\d/.test(text)) { if (keep) delete planning.items[keep.id]; }
+  else {
+    const when = pnWeeks(info)[w].start, id = keep ? keep.id : 'sp-' + lineId + '-' + when;
+    planning.items[id] = { ...(keep || { id, term: pnTermKey(), type: 'spend', order: 0, line: lineId, when }), name: line.name, amount: pnNumber(text), ...(month && { month }) };
+  }
+  pnSaveSoon();
+}`;
     const html = await (await fetch('index.html', { cache: 'no-store' })).text();
-    const src = async (f, from, to) => {
-      const now = await (await fetch(f + '?as-old', { cache: 'no-store' })).text(), was = now.replace(from, to);
-      return { url: URL.createObjectURL(new Blob([was], { type: 'text/javascript' })), ok: !from.test(was) };
-    };
-    const oldPlanning = await src('planning.js', /'spend', (?='packgroup')/, ''), oldSync = await src('sync.js', /\n[^\n]*startsWith\('sp-'\)[^\n]*/, '');
+    const text = async f => (await fetch(f + '?as-old', { cache: 'no-store' })).text();
+    const nowP = await text('planning.js'), nowS = await text('sync.js');
+    const url = t => URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
+    const made = { v139: [nowP.includes('pnSetSpend') ? nowP : nowP.replace("'buy', 'packgroup'", "'packgroup'") + V139, nowS.replace('/^(sp|buy)-/.test(id)', "id.startsWith('sp-')")] };
+    made.v137 = [made.v139[0].replace("'spend', 'packgroup'", "'packgroup'"), made.v139[1].replace(/\n[^\n]*startsWith\('sp-'\)[^\n]*/, '')];
+    const srcs = Object.fromEntries(Object.entries(made).map(([k, v]) => [k, v.map(url)]));
     const start = async (saved, old) => {
       const frame = document.createElement('iframe');
       frame.title = 'App under test'; frame.__bare = true; frame.__saved = saved;
       let page = html.replace(/<head>/i, '<head><script>parent.installFakes(window)<\/script>');
-      if (old) page = page.replace(/src="planning\.js[^"]*"/, `src="${oldPlanning.url}"`).replace(/src="sync\.js[^"]*"/, `src="${oldSync.url}"`);
+      if (old) page = page.replace(/src="planning\.js[^"]*"/, `src="${srcs[old][0]}"`).replace(/src="sync\.js[^"]*"/, `src="${srcs[old][1]}"`);
       frame.srcdoc = page;
       const loaded = new Promise(r => frame.addEventListener('load', r, { once: true }));
       document.body.append(frame);
@@ -701,94 +721,113 @@
         stop() { FS.listeners.forEach(l => { l.active = false; }); frame.remove(); } };
     };
     const at = id => FS.docs[`users/S/planning/${id}`];
-    const alive = ids => ids.every(id => at(id) && !at(id).deleted && at(id).type === 'spend');
+    const alive = ids => ids.every(id => at(id) && !at(id).deleted && /^(spend|buy)$/.test(at(id).type));
     const has = (d, ids) => ids.every(id => d.items()[id]);
-    const fill = (line, w, v) => `pnSetSpend('${line}', ${w}, '${v}')`;
+    const same = d => JSON.stringify(Object.keys(d.items()).filter(id => /^(sp|buy)-/.test(id)).sort());
+    const buy = (d, line, amount, when) => d.g(`pnBuy('${line}', ${amount}, '${when}').id`);
+    const undo = d => [...d.w.document.querySelectorAll('button')].filter(b => b.textContent === 'Undo').pop().click();
     FS.listeners.forEach(l => { l.active = false; });
     auth.currentUser = null; auth.nextUser = { uid: 'S', email: 's@example.test' };
     const A = {}, B = {}, OLD = {};
     const WINTER = "pnGo({ year: 2031, season: 'winter', tab: 'budget' })";
 
-    group('Weekly spending between devices');
-    let d = await start(A);
+    group('Amounts already typed in v139');
+    check('the old versions are set up as they were', !made.v139[0].includes("'spend', 'buy'") && !made.v139[1].includes('(sp|buy)') && /startsWith\('sp-'\)/.test(made.v139[1]) && !made.v137[0].includes("'budget', 'spend'") && !/startsWith\('sp-'\)/.test(made.v137[1]));
+    let d = await start(OLD, 'v139');
     d.g('Sync').signIn(); await wait(1500);
     d.g(WINTER + "; planning.items.gas = { id: 'gas', term: '2031-winter', type: 'budget', name: 'Gas', amount: 110, every: 'month', order: 1 }; planning.items.food = { id: 'food', term: '2031-winter', type: 'budget', name: 'Food', amount: 50, every: 'week', order: 2 }; savePlanning()");
-    d.g(fill('gas', 0, '30')); d.g(fill('food', 0, '0'));
-    await wait(4000);
-    const g1 = 'sp-gas-2031-01-01', f1 = 'sp-food-2031-01-01', g2 = 'sp-gas-2031-01-08', f3 = 'sp-food-2031-01-15';
-    check('each box is its own item in the cloud, $0 too', alive([g1, f1]) && at(g1).amount === 30 && at(f1).amount === 0, [at(g1), at(f1)]);
-    check('it fits the published rules', [g1, f1].every(id => /^[A-Za-z0-9_-]{1,64}$/.test(id) && Object.keys(at(id)).length <= 31 && ['term', 'type', 'name'].every(k => typeof at(id)[k] === 'string')), at(g1));
+    d.g("pnSetSpend('gas', 0, '30'); pnSetSpend('food', 0, '0'); pnSetSpend('food', 2, '61'); pnSetSpend('gas', 12, '40', '2031-04-01')");
+    await wait(3500);
+    const g1 = 'sp-gas-2031-01-01', f1 = 'sp-food-2031-01-01', f3 = 'sp-food-2031-01-15', g13 = 'sp-gas-2031-03-26', olds = [g1, f1, f3, g13];
+    check('v139 saved four', alive(olds), olds.map(at));
+    d.stop();
+    const before = JSON.stringify(olds.map(at));
+    d = await start(A);
+    d.g('Sync').signIn(); await wait(2500);
+    d.g(WINTER);
+    const count = (line, every) => d.g(`pnLineSpent({ id: '${line}', amount: 1, every: '${every}' }, pnBought('${line}'), pnTermInfo(), '2031-01-20').periods.map(p => p.spent)`);
+    check('the new version has them all, in the same weeks', has(d, olds) && count('food', 'week')[2] === 61, count('food', 'week'));
+    check('  and months: the one chosen for April 1 is still April’s', JSON.stringify(count('gas', 'month')) === '[30,0,0,40]', count('gas', 'month'));
+    check('  reading them changes nothing in the cloud', JSON.stringify(olds.map(at)) === before);
     d.stop();
 
-    d = await start(B);
-    d.g('Sync').signIn(); await wait(2000);
-    check('a second device gets them', has(d, [g1, f1]));
-    d.g(WINTER); d.g(fill('gas', 1, '22')); d.g(fill('food', 2, '61'));
+    group('Purchases on two devices');
+    d = await start(A); await wait(1000); d.g(WINTER);
+    const a1 = buy(d, 'food', 12.5, '2031-01-16'), a2 = buy(d, 'food', 12.5, '2031-01-16');
+    await wait(3000);
+    check('two alike on one day are two items', a1 !== a2 && alive([a1, a2]) && at(a1).amount === 12.5 && at(a1).when === '2031-01-16');
+    check('they fit the published rules', [a1, a2].every(id => /^[A-Za-z0-9_-]{1,64}$/.test(id) && Object.keys(at(id)).length <= 31 && at(id).type.length <= 32 && ['term', 'type', 'name'].every(k => typeof at(id)[k] === 'string')), at(a1));
+    d.stop();
+    // both add with the connection down, to the same category on the same day
+    d = await start(B); d.g('Sync').signIn(); await wait(2000); d.g(WINTER);
+    check('a second device gets them', has(d, [...olds, a1, a2]));
+    FS.listeners.forEach(l => { l.active = false; });   // it hears nothing from the other one
+    const d2 = await start(A); await wait(1000); d2.g(WINTER);
+    const b1 = buy(d, 'food', 7, '2031-01-17'), a3 = buy(d2, 'food', 7, '2031-01-17');
     await wait(4000);
-    check('filling in other boxes there leaves the first ones alone', alive([g1, f1, g2, f3]) && at(g1).amount === 30 && at(f3).amount === 61);
-    d.stop();
-    d = await start(A); await wait(1500);
-    check('the first device has all four after a restart', has(d, [g1, f1, g2, f3]), Object.keys(d.items()));
-    d.stop();
-
-    group('A device still on the old version');
-    check('the old version is set up as it was', oldPlanning.ok && oldSync.ok);
-    auth.currentUser = null;
-    d = await start(OLD, true);
-    d.g('Sync').signIn(); await wait(2000);
-    const all = [g1, f1, g2, f3];
-    check('it does not know the type', !d.g("PN_TYPES.includes('spend')"));
-    d.g("pnGo({ year: 2031, season: 'winter', tab: 'budget' }); pnSet('gas', 'amount', 120); pnFlush()");
-    await wait(4000);
-    check('changing the plan there: that arrives, the spending stays', at('gas').amount === 120 && alive(all));
-    d.stop();
-    d = await start(OLD, true); await wait(1500);
-    check('after a restart it has dropped the entries from its own copy', !all.some(id => d.items()[id]), Object.keys(d.items()));
-    d.g("pnSet('food', 'amount', 55); pnAdd('budget', { name: 'Phone', amount: 5, every: 'week' }); pnFlush()");
-    await wait(4000);
-    check('  but saving and syncing from there deletes none of them', at('food').amount === 55 && alive(all), all.map(at));
-    check('  and it holds no deletion markers for them', !all.some(id => (JSON.parse(OLD['pomodoro-sync-tombstones'] || '{}').planning || {})[id]));
-    d.stop();
-    d = await start(OLD, false); await wait(2000);
-    check('once it updates, they are all back at the first start', has(d, all), Object.keys(d.items()));
-
-    group('The month a payment counts for');
-    const m13 = 'sp-gas-2031-03-26';
-    d.g("pnSetSpend('gas', 12, '40', '2031-04-01')");
-    await wait(4000);
-    check('goes up with the entry, within the published rules', at(m13).month === '2031-04-01' && at(m13).amount === 40 && Object.keys(at(m13)).length <= 31, at(m13));
-    d.stop();
-    d = await start(OLD, true); await wait(1500);
-    d.g("pnSet('gas', 'amount', 130); pnFlush()"); await wait(4000);
-    check('a device on the old version leaves it alone', at('gas').amount === 130 && at(m13).month === '2031-04-01' && !at(m13).deleted, at(m13));
-    d.stop();
+    d.stop(); d2.stop();
+    check('added on both at once: both kept', b1 !== a3 && alive([b1, a3]), [at(b1), at(a3)]);
     d = await start(A); await wait(2000);
-    check('another device gets it', d.items()[m13] && d.items()[m13].month === '2031-04-01', d.items()[m13]);
-    d.g("pnSetSpend('gas', 12, '40', '2031-03-01')"); await wait(4000);
-    check('changing only the month syncs too', at(m13).month === '2031-03-01' && at(m13).amount === 40, at(m13));
-    d.g("pnSetSpend('gas', 12, '45')"); await wait(4000);
-    check('an amount typed without a choice keeps the month', at(m13).month === '2031-03-01' && at(m13).amount === 45, at(m13));
-    check('entries with no month are as they were', !('month' in at(g1)) && at(g1).amount === 30, at(g1));
-    d.g("pnSetSpend('gas', 12, '')"); await wait(4000);
-    check('emptying the box deletes it', at(m13).deleted === true, at(m13));
+    const all = [...olds, a1, a2, a3, b1];
+    check('  and both devices end up with everything', has(d, all), same(d));
     d.stop();
-    d = await start(OLD, false); await wait(2000);
 
-    group('Deleting a category, and Undo');
-    d.g("pnDelete(['gas', ...pnList('spend').filter(s => s.line === 'gas').map(s => s.id)], 'Gas')");
+    group('A device still on v139');
+    d = await start(OLD, 'v139'); await wait(2500); d.g(WINTER);
+    check('it does not know purchases', !d.g("PN_TYPES.includes('buy')"));
+    d.g("pnSetSpend('food', 2, '70'); pnSetSpend('gas', 0, ''); pnSet('gas', 'amount', 120); pnFlush()");
     await wait(3500);
-    check('its entries are deleted everywhere, the others stay', at(g1).deleted && at(g2).deleted && alive([f1, f3]));
-    [...d.w.document.querySelectorAll('button')].filter(b => b.textContent === 'Undo').pop().click();
-    await wait(3500);
-    check('Undo brings them back everywhere', alive(all) && at(g1).amount === 30 && !at('gas').deleted);
-    d.g(fill('gas', 1, '')); d.g('pnFlush()');
-    await wait(3500);
-    check('emptying a box deletes just that entry', at(g2).deleted === true && alive([g1, f1, f3]));
+    const buys = [a1, a2, a3, b1];
+    check('typing in and emptying boxes of the same week there: no purchase is merged, changed or deleted', alive(buys) && at(a1).amount === 12.5 && at(f3).amount === 70 && at(g1).deleted === true, [buys.map(at), at(f3), at(g1)]);
     d.stop();
-    d = await start(OLD, false); await wait(1500);
+    d = await start(OLD, 'v139'); await wait(2000); d.g(WINTER);
+    check('after a restart it has dropped them from its own copy', !buys.some(id => d.items()[id]) && has(d, [f1, f3, g13]), same(d));
+    d.g("pnSetSpend('food', 2, '71'); pnAdd('budget', { name: 'Phone', amount: 5, every: 'week' }); pnFlush()");
+    await wait(3500);
+    check('  saving and syncing from there deletes none of them', alive(buys) && at(f3).amount === 71);
+    check('  and it holds no deletion markers for them', !buys.some(id => (JSON.parse(OLD['pomodoro-sync-tombstones'] || '{}').planning || {})[id]));
+    d.stop();
+    d = await start(OLD); await wait(2500); d.g(WINTER);
+    check('once it updates, they are all back at the first start', has(d, [...buys, f1, f3, g13]), same(d));
+
+    group('Changing and deleting');
+    d.g("showTab('planning'); pnView = 'spend'; pnOpen.add('bought:food'); renderPlanning()");
+    d.g(`planning.items['${f3}'].day = '2031-01-20'; planning.items['${a1}'].when = '2031-01-02'; planning.items['${a1}'].amount = 9.99; savePlanning()`);
+    await wait(3000);
+    check('a new date on an old amount is kept beside its week', at(f3).day === '2031-01-20' && at(f3).when === '2031-01-15' && Object.keys(at(f3)).length <= 31, at(f3));
+    check('a purchase’s new date and amount arrive', at(a1).when === '2031-01-02' && at(a1).amount === 9.99, at(a1));
+    d.stop();
+    const OLD2 = {}; auth.currentUser = null; auth.nextUser = { uid: 'S', email: 's@example.test' };
+    d = await start(OLD2, 'v139'); d.g('Sync').signIn(); await wait(2500); d.g(WINTER);
+    check('  v139 still finds that amount in its own week', d.g(`pnList('spend').filter(e => e.line === 'food' && pnWeekOf(e.when, pnTermInfo()).i === 2).length`) === 1);
+    d.g("pnSetSpend('food', 2, '72'); pnFlush()"); await wait(3000);
+    check('  and typing there keeps the date', at(f3).amount === 72 && at(f3).day === '2031-01-20', at(f3));
+    d.stop();
+    d = await start(OLD); await wait(2000); d.g(WINTER);
+    d.g("pnDelete(['food', ...pnBought('food').map(s => s.id)], 'Food')");
+    await wait(3000);
+    check('a deleted category takes its purchases along everywhere, the others stay', [...buys, f1, f3].every(id => at(id).deleted) && alive([g13]));
+    undo(d); await wait(3000);
+    check('Undo brings them back everywhere', alive([...buys, f1, f3, g13]) && at(a2).amount === 12.5 && !at('food').deleted);
+    d.g(`pnDelete(['${a2}'], 'one')`); await wait(3000);
+    check('deleting one deletes just that one', at(a2).deleted === true && alive([a1, a3, b1, f1, f3]));
+    d.stop();
+    d = await start(OLD); await wait(1500);
     const mark = JSON.parse(OLD['pomodoro-sync-delta-planning'] || 'null');
     const last = FS.listeners.filter(l => l.active && /users\/S\/planning$/.test(l.col)).pop();
-    check('a deleted entry doesn\'t make every start read everything', !!mark && !!last && last.min !== null, last && last.min);
+    check('a deleted purchase doesn\'t make every start read everything', !!mark && !!last && last.min !== null, last && last.min);
+    d.stop();
+
+    group('A device from before any spending (v137)');
+    const V137 = {}; auth.currentUser = null; auth.nextUser = { uid: 'S', email: 's@example.test' };
+    d = await start(V137, 'v137'); d.g('Sync').signIn(); await wait(2500); d.stop();
+    d = await start(V137, 'v137'); await wait(1500); d.g(WINTER);
+    check('it drops both kinds from its own copy', !same(d).includes('-'), same(d));
+    d.g("pnSet('gas', 'amount', 125); pnFlush()"); await wait(3000);
+    check('  but none in the cloud', at('gas').amount === 125 && alive([a1, a3, b1, f1, f3, g13]));
+    d.stop();
+    d = await start(V137); await wait(2500);
+    check('  and has them all once it updates', has(d, [a1, a3, b1, f1, f3, g13]), same(d));
     d.stop();
   }
 

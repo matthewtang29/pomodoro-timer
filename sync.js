@@ -335,9 +335,9 @@ const Sync = (() => {
     SYNC_KINDS.forEach(kind => {
       const s = read(deltaKey(kind), null);
       if (!s || s.uid !== uid || typeof s.mark !== 'number' || s.v !== DELTA_V) return;   // another account's, none, or older
-      // Weekly spending (planning.js, type 'spend') that the cloud sent here but isn't here now: a copy of
+      // Spending (planning.js, types 'spend' and 'buy') that the cloud sent here but isn't here now: a copy of
       // the app from before it dropped it on loading. Read the whole collection again to get it back.
-      if (kind === 'planning' && s.u && Object.keys(s.u).some(id => id.startsWith('sp-') && !planning.items[id] && !tomb.planning[id])) return;
+      if (kind === 'planning' && s.u && Object.keys(s.u).some(id => /^(sp|buy)-/.test(id) && !planning.items[id] && !tomb.planning[id])) return;
       delta[kind] = { mark: s.mark, full: s.full || 0 };
       if (kind !== 'meta' && s.u && typeof s.u === 'object') remoteU[kind] = s.u;
     });
