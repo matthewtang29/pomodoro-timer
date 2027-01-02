@@ -153,9 +153,10 @@ input *, textarea *, [contenteditable]:not([contenteditable="false"]) * { -webki
   position: fixed; z-index: -1; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; pointer-events: none;
   background: var(--window) 50% 0 / cover no-repeat; will-change: transform;
 }
+@media (forced-colors: active) { :root { --window: none !important; --pane: transparent !important; } .shade { display: none; } }   /* high contrast: no picture on the wall or in the panes */
 /* a clear pane */
 .side, .box, .banner, .task-edit, .db-card, .cal-grid, .pn-card, .pn-old, .tm-col, .jv-rec, .ch-card, .ch-halt,
-.pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before {
+.pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before, .hb-card::before {
   background: linear-gradient(160deg, var(--pane), transparent 45%), linear-gradient(var(--pane), var(--pane));
   border: 1px solid var(--edge); border-radius: 4px;
   box-shadow: 0 0 0 1px var(--cut), inset 0 0 0 3px var(--bevel), 5px 9px 14px -5px var(--cast);
@@ -176,13 +177,13 @@ input *, textarea *, [contenteditable]:not([contenteditable="false"]) * { -webki
 /* what slides over other things is frosted, so the words under it don't show through */
 .qa-dialog, .tip, .db-projs-pop, .m-bar { background: var(--solid); }
 .qa-dialog:focus-visible { outline: 0; }   /* the browser puts the focus on the pop-up itself when it opens */
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {
   .qa-dialog, .tip, .db-projs-pop, .m-bar { background: color-mix(in srgb, var(--solid) 90%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 }
 /* "reduce transparency" is on: every pane is solid */
 @media (prefers-reduced-transparency: reduce) {
   .side, .box, .banner, .task-edit, .db-card, .cal-grid, .pn-card, .pn-old, .tm-col, .jv-rec, .ch-card, .ch-halt,
-  .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before { background: var(--solid); }
+  .pn-cat::before, .pn-list::before, .pn-group::before, .section::before, .task-group::before, .br-list::before, .db-stats::before, .db-card::before, .hb-card::before { background: var(--solid); }
   .qa-dialog, .tip, .db-projs-pop, .m-bar { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
@@ -650,7 +651,7 @@ html.mt-compact .mt-time svg { height: 74vh; width: auto; max-width: 90vw; }
 .c-dots { display: none; gap: 3px; flex-wrap: wrap; }
 .c-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
 .c-dots i.done { background: var(--line); }
-/* starred days: a green outline, nothing else */
+/* starred days: a dark outline, nothing else */
 .cal-cell.important { box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line), inset 0 0 0 2px var(--text); }
 .cal-cell.important.sel { box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line), inset 0 0 0 2px var(--text), inset 0 0 0 3.5px var(--peach); }
 .cal-legends { display: flex; gap: 8px 18px; flex-wrap: wrap; justify-content: space-between; }
@@ -1054,7 +1055,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .db-track { height: var(--db-plot); width: 100%; display: flex; align-items: flex-end; justify-content: center; }
 .db-bar { display: block; width: min(24px, 64%); border-radius: 4px 4px 0 0; background: var(--bar); transition: background-color .15s; }
 .db-col.today .db-bar, .db-col:hover .db-bar, .db-col:focus-visible .db-bar { background: var(--faint); }
-/* green when the day met its goal (focus goal, or 7h+ of sleep) */
+/* olive when the day met its goal (focus goal, or 7h+ of sleep) */
 .db-bar.good { background: color-mix(in srgb, var(--accent) 55%, var(--bg)); }
 .db-col.today .db-bar.good, .db-col:hover .db-bar.good, .db-col:focus-visible .db-bar.good { background: var(--accent); }
 .db-bar.none { height: 2px; background: var(--line); border-radius: 1px; }
@@ -1605,7 +1606,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .db-stats::before, .db-card::before { content: ""; position: absolute; z-index: -1; inset: 5px -10px; pointer-events: none; }
   .db-stats::before { inset: 0 -10px; }
   .db-due::before { top: -12px; }
-  .db-due { order: -2; padding-top: 0; }
+  .db-due { order: -2; z-index: 1; padding-top: 0; }   /* drawn first, so lift it: its Projects list hangs over the next card */
   .db-stack > .db-card:first-child { order: -1; }
   .db-head h3 { font-size: 17px; font-weight: 700; }
   .db-link { font-size: 14px; }
@@ -1623,7 +1624,8 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .db-hj.range { font-size: 10.5px; }
 
   /* habits: a week per row */
-  .hb-card { padding: 14px 0 16px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .hb-card { position: relative; isolation: isolate; padding: 14px 0 16px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: none; box-shadow: none; }
+  .hb-card::before { content: ""; position: absolute; z-index: -1; inset: 4px -10px; pointer-events: none; }
   .hb-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .hb-wrap { gap: 0; }
 
@@ -1698,7 +1700,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   html { scroll-padding-top: var(--tb-h); }
   .title-drag {
     display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--tb-h); z-index: 1001;
-    background: var(--bg); -webkit-app-region: drag; app-region: drag;
+    background: var(--bg) var(--window) 50% 0 / cover no-repeat fixed; -webkit-app-region: drag; app-region: drag;   /* solid, but the same picture as the wall, so it doesn't show */
   }
   dialog { -webkit-app-region: no-drag; app-region: no-drag; }
   .content { padding-top: calc(var(--tb-h) + 20px); }
@@ -1711,8 +1713,10 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
   .side { padding-top: 0; }
   .brand {
     position: sticky; top: 0; z-index: 1; flex: none; height: var(--tb-h); margin: 0 -12px 4px; padding: 0 22px 0 max(22px, calc(var(--tb-x) + 8px));
-    background: var(--side); -webkit-app-region: drag; app-region: drag;
+    background: linear-gradient(var(--pane), var(--pane)), var(--window) calc(50% + 16px) -14px / cover no-repeat fixed var(--bg);   /* the sidebar's own pane */
+    -webkit-app-region: drag; app-region: drag;
   }
+  @media (prefers-reduced-transparency: reduce) { .brand { background: var(--solid); } }
   .brand-mark { width: 20px; height: 20px; }
   .brand h1 { font-size: 15px; }
 }
