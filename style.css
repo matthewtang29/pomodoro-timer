@@ -1321,7 +1321,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pn-stat .pn-money:hover { background: var(--hover); }
 .pn-stat .pn-money input[type="text"] { width: 100%; }
 .pn-stat b.over { color: var(--down); }
-/* the plan: the sums beside the pie, a pomegranate cut in half. One olive for every category. */
+/* the plan: the sums beside the pie. One olive for every category. */
 .pn-view { align-self: flex-start; }
 .pn-top { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; align-items: center; }
 .pn-topside { display: flex; flex-direction: column; gap: 16px; }
@@ -1329,19 +1329,14 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pn-fig { min-width: 0; }
 .pn-pie { display: block; max-width: 100%; }
 .pn-note strong { color: var(--text); font-weight: 650; }
-.pn-crown { fill: var(--accent); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
-.pn-rind { fill: var(--surface); stroke: var(--accent); stroke-width: 3; }
-.pn-slice { fill: var(--accent); stroke: var(--accent); stroke-linejoin: round; }
-.pn-pale { fill: var(--track); stroke: var(--track); stroke-linejoin: round; }
-.pn-slice.on { fill: var(--text); stroke: var(--text); }
-.pn-label { text-anchor: middle; dominant-baseline: central; pointer-events: none; font: 600 16px var(--head); }
-.pn-label.beside { font: 500 14px var(--body); fill: var(--text); pointer-events: auto; }
+.pn-slice { fill: var(--accent); }
+.pn-pale { fill: var(--track); }
+.pn-slice.on { fill: var(--text); }
+.pn-shade { opacity: .32; }   /* the branch's shadow, kept inside the disc */
+.pn-cut { stroke: var(--bg); stroke-width: 2; pointer-events: none; }
+.pn-label { dominant-baseline: central; font: 500 14px var(--body); fill: var(--text); }
 .pn-label.left { text-anchor: end; }
-.pn-label.right { text-anchor: start; }
-.pn-label.on-slice { fill: var(--accent-text); }
-.pn-label.on-slice.on { fill: var(--bg); }
-.pn-label.on-pale { fill: var(--text); }
-.pn-label.beside.on { text-decoration: underline; }
+.pn-label.on { text-decoration: underline; }
 .pn-lead { fill: none; stroke: var(--muted); stroke-width: 1; }
 @media (forced-colors: active) { .pn-pie, .pn-pbar { forced-color-adjust: none; } }
 @media (max-width: 1080px) {

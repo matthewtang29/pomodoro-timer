@@ -329,8 +329,8 @@ function pnShares(items, info) {
 }
 const pnPct = share => (share > 0 && share < .01 ? '<1%' : Math.round(share * 100) + '%');
 
-// The pie, drawn as a pomegranate cut in half: a rind with its crown, and a chamber for every
-// category. Slices go clockwise from the top in the order of the rows, then what is left of the
+// The pie: a flat disc with the branch's shadow falling across it, and every name beside it with a
+// thin line to its slice. Slices go clockwise from the top in the order of the rows, then what is left of the
 // budget. from and to are fractions of a turn. Over budget, or with no budget, the whole pie is
 // the plan. A tiny slice is drawn a little wider than it is, so it can still be seen.
 function pnPieSlices({ planned, rows }, budget) {
@@ -347,8 +347,6 @@ function pnPieSlices({ planned, rows }, budget) {
   });
 }
 
-const PN_RIND = 9;      // from the slices to the outside of the rind
-const PN_CROWN = 24;    // the crown's height above it
 const PN_LH = 18;       // a label's line height
 const pnXY = (turn, r) => [Math.sin(turn * 2 * Math.PI) * r, -Math.cos(turn * 2 * Math.PI) * r];
 const pnPen = document.createElement('canvas').getContext('2d');
@@ -365,7 +363,6 @@ function pnWrap(name, max, font) {
     else { lines[1] += ' ' + word; cut = true; break; }
   }
   const out = lines.map(t => {
-    if (!cut && !wide(t)) return t;
     if (!wide(t)) return t;
     cut = true;
     while (t.length > 1 && wide(t + '…')) t = t.slice(0, -1);
@@ -373,127 +370,105 @@ function pnWrap(name, max, font) {
   });
   return { lines: out, cut, w: Math.max(...out.map(t => pnTextWidth(t, font))) };
 }
-// Where everything goes, for a pie this wide: names sit on their slice when it has room for
-// them, and beside the pie with a line to it when not. The pie is as big as the names allow.
-function pnPieLayout(slices, width, fonts) {
-  // a box around a name, with its middle at r on the slice's centre line, must stay on the slice
-  const inside = (s, R) => {
-    const mid = (s.from + s.to) / 2;
-    for (const max of [R * 1.3, R * .8, R * .6]) {
-      const t = pnWrap(s.name, max, fonts.on);
-      if (t.cut) continue;
-      const w = t.w / 2 + 5, h = t.lines.length * PN_LH / 2 + 2;
-      for (const at of slices.length === 1 ? [0] : [.6, .66, .54, .72, .48]) {
-        const [x, y] = pnXY(mid, R * at);
-        const fits = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].every(([i, j]) => {
-          const px = x + i * w, py = y + j * h;
-          if (Math.hypot(px, py) > R - 5) return false;
-          if (slices.length === 1) return true;
-          const turn = (Math.atan2(px, -py) / (2 * Math.PI) + 1) % 1;
-          return turn > s.from + .006 && turn < s.to - .006;
-        });
-        if (fits) return { id: s.id, full: s.name, lines: t.lines, x, y, on: true };
-      }
+// Where everything goes, for a pie this wide. The pie is as big as it can be without shortening
+// a name that would fit beside a smaller one.
+function pnPieLayout(slices, width, font) {
+  const names = slices.map(s => ({ ...s, mid: slices.length === 1 ? .25 : (s.from + s.to) / 2 }));
+  const sides = { left: names.filter(s => s.mid >= .5), right: names.filter(s => s.mid < .5) };
+  const both = sides.left.length && sides.right.length;
+  const word = list => Math.min(110, Math.max(...list.flatMap(l => l.name.split(/\s+/)).map(t => pnTextWidth(t, font)))) + 2;
+  const fit = R => {
+    const out = R + 14;   // from the middle of the pie to a name beside it
+    let cx = width / 2;
+    if (width < 520) {   // a phone: the side with the longer words, or with names at all, gets more of the room
+      if (both) { const a = word(sides.left), b = word(sides.right); cx = out + a + (width - 2 * out - a - b) / 2; }
+      else if (sides.left.length) cx = width - R - 2;
+      else if (sides.right.length) cx = R + 2;
     }
-    return null;
-  };
-  const most = Math.max(70, Math.min(152, width / 2 - PN_RIND - 4)), least = Math.min(most, Math.max(66, width * .19));
-  for (let R = most; ; R = Math.max(least, R - 4)) {
-    const labels = [], sides = { left: [], right: [] };
-    slices.forEach(s => {
-      const on = inside(s, R);
-      if (on) labels.push(on);
-      else sides[(s.from + s.to) / 2 < .5 ? 'right' : 'left'].push({ ...s, mid: (s.from + s.to) / 2 });
-    });
-    const out = R + PN_RIND + 14;   // from the middle of the pie to a name beside it
-    // names on one side only: the pie moves over and gives that side the room
-    const both = sides.left.length && sides.right.length;
-    const need = width < 520 && !both;
-    let cx = need && sides.left.length ? width - R - PN_RIND - 2 : need && sides.right.length ? R + PN_RIND + 2 : width / 2;
-    if (width < 520 && both) {   // the side with the longer words gets more of the room
-      const word = l => Math.min(110, Math.max(...l.flatMap(x => x.name.split(/\s+/)).map(t => pnTextWidth(t, fonts.by)))) + 2;
-      const a = word(sides.left), b = word(sides.right);
-      cx = out + a + (width - 2 * out - a - b) / 2;
-    }
-    let cut = false;
-    for (const side of ['left', 'right']) {
+    const labels = [];
+    for (const side in sides) {
       const room = Math.min(190, side === 'left' ? cx - out : width - cx - out);
-      sides[side].forEach(l => {
-        Object.assign(l, pnWrap(l.name, room, fonts.by));
-        l.h = l.lines.length * PN_LH + 6;
-        l.y = pnXY(l.mid, R + 14)[1];
-        cut = cut || l.cut;
+      sides[side].forEach(s => {
+        const t = pnWrap(s.name, room, font);
+        labels.push({ id: s.id, full: s.name, mid: s.mid, side, ...t, h: t.lines.length * PN_LH + 6, y: pnXY(s.mid, R + 7)[1] });
       });
     }
-    if (cut && R > least) continue;
-    let up = R + PN_RIND + PN_CROWN + 2, down = R + PN_RIND + 9;
-    for (const side of ['left', 'right']) {
-      // names that would overlap are spread evenly around where they want to be
-      const groups = [];
-      sides[side].sort((a, b) => a.y - b.y).forEach(l => {
-        let g = { list: [l], h: l.h, mid: l.y };
-        for (let last; (last = groups[groups.length - 1]) && last.mid + last.h / 2 > g.mid - g.h / 2;) {
-          groups.pop();
-          const n = last.list.length, m = g.list.length;
-          g = { list: last.list.concat(g.list), h: last.h + g.h, mid: (last.mid * n + g.mid * m) / (n + m) };
-        }
-        groups.push(g);
-      });
-      groups.forEach(g => {
-        let y = g.mid - g.h / 2;
-        up = Math.max(up, -y); down = Math.max(down, y + g.h);
-        g.list.forEach(l => { l.y = y + l.h / 2; y += l.h; });
-      });
-    }
-    for (const side of ['left', 'right']) {
-      const list = sides[side];
-      list.forEach(l => {
-        const sign = side === 'left' ? -1 : 1;
-        labels.push({ id: l.id, full: l.name, lines: l.lines, x: sign * out, y: l.y, w: l.w, h: l.h, side, lead: [pnXY(l.mid, R + PN_RIND + 2), pnXY(l.mid, R + PN_RIND + 7), [sign * (out - 4), l.y]] });
-      });
-    }
-    return { R, cx, cy: up, height: up + down, labels };
+    return { R, cx, out, labels, cut: labels.filter(l => l.cut).length };
+  };
+  const most = Math.max(70, Math.min(161, width / 2 - 4)), least = Math.min(most, Math.max(75, width * .2));
+  const few = fit(least).cut;
+  let R = most, best = fit(R);
+  while (best.cut > few && R > least) best = fit(R = Math.max(least, R - 2));
+
+  // names that would overlap are spread evenly around where they want to be
+  let up = R + 9, down = R + 9;
+  for (const side in sides) {
+    const groups = [];
+    best.labels.filter(l => l.side === side).sort((a, b) => a.y - b.y).forEach(l => {
+      let g = { list: [l], h: l.h, mid: l.y };
+      for (let last; (last = groups[groups.length - 1]) && last.mid + last.h / 2 > g.mid - g.h / 2;) {
+        groups.pop();
+        const n = last.list.length, m = g.list.length;
+        g = { list: last.list.concat(g.list), h: last.h + g.h, mid: (last.mid * n + g.mid * m) / (n + m) };
+      }
+      groups.push(g);
+    });
+    groups.forEach(g => {
+      let y = g.mid - g.h / 2;
+      up = Math.max(up, -y); down = Math.max(down, y + g.h);
+      g.list.forEach(l => { l.y = y + l.h / 2; y += l.h; });
+    });
   }
-}
-// One slice with softly rounded corners, set in from its edges so a strip of pith shows between
-function pnChamber(from, to, R) {
-  const half = (to - from) * Math.PI, soft = Math.min(6, half * R * .22), d = 1.6 + soft, r = R - soft;
-  const turn = Math.asin(Math.min(1, d / r)) / (2 * Math.PI);
-  const at = v => v.map(n => Math.round(n * 100) / 100).join(' ');
-  const apex = pnXY((from + to) / 2, Math.min(r * .8, Math.max(half > Math.PI / 2 ? Math.min(d / Math.sin(half), 14) : d / Math.sin(half), 0)));
-  return { soft, d: `M${at(apex)}L${at(pnXY(from + turn, r))}A${r} ${r} 0 ${to - from - 2 * turn > .5 ? 1 : 0} 1 ${at(pnXY(to - turn, r))}Z` };
+  best.labels.forEach(l => {
+    const sign = l.side === 'left' ? -1 : 1;
+    l.x = sign * best.out;
+    l.lead = [pnXY(l.mid, R + 2), pnXY(l.mid, R + 7), [l.x - sign * 4, l.y]];
+  });
+  return { R, cx: best.cx, cy: up, height: up + down, labels: best.labels };
 }
 function pnDrawPie(svg, slices, width, onPoint) {
-  const css = getComputedStyle(document.documentElement);
-  const fonts = { on: `600 16px ${css.getPropertyValue('--head')}`, by: `500 14px ${css.getPropertyValue('--body')}` };
-  const { R, cx, cy, height, labels } = pnPieLayout(slices, width, fonts);
-  const add = (tag, attrs, into = svg) => {
+  const { R, cx, cy, height, labels } = pnPieLayout(slices, width, `500 14px ${getComputedStyle(document.documentElement).getPropertyValue('--body')}`);
+  const make = (tag, attrs) => {
     const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const k in attrs) n.setAttribute(k, attrs[k]);
-    into.append(n);
     return n;
   };
-  svg.textContent = '';
+  const path = list => 'M' + list.map(p => p.map(n => Math.round(n * 100) / 100).join(' ')).join('L');
   svg.setAttribute('viewBox', `${-cx} ${-cy} ${width} ${height}`);
   svg.setAttribute('width', width); svg.setAttribute('height', height);
-  const O = R + PN_RIND;
-  add('path', { class: 'pn-crown', d: `M-15 ${-O + 5}L-22 ${-O - 20}Q-12 ${-O - 17} -9 ${-O - 9}L0 ${-O - 23}L9 ${-O - 9}Q12 ${-O - 17} 22 ${-O - 20}L15 ${-O + 5}Z` });
-  add('circle', { class: 'pn-rind', r: O - 1.5 });
+  // three layers: the slices, the shadow, and on top of it the lines and names. The shadow stays in
+  // place from one drawing to the next, so typing an amount never loads or paints it anew.
+  if (!svg.firstChild) {
+    const clip = make('clipPath', { id: 'pnDisc' });
+    clip.append(make('circle', { r: 1 }));
+    const shade = make('g', { class: 'pn-shade', 'pointer-events': 'none', 'clip-path': 'url(#pnDisc)' });
+    shade.append(make('image', { href: 'art/branch-shadow.webp', x: -2.26, y: -1.27, width: 3.8, height: 2.888 }));
+    svg.append(make('g'), clip, shade, make('g'));
+  }
+  const [under, , shade, over] = svg.children;
+  shade.setAttribute('transform', `scale(${R})`);
+  under.textContent = over.textContent = '';
   slices.forEach(s => {
-    const shape = slices.length === 1 ? { d: '', soft: 0 } : pnChamber(s.from, s.to, R);
-    const n = add(slices.length === 1 ? 'circle' : 'path', slices.length === 1 ? { r: R - 1 } : { d: shape.d, 'stroke-width': 2 * shape.soft });
+    const arc = `A${R} ${R} 0 ${s.to - s.from > .5 ? 1 : 0} 1 ${pnXY(s.to, R).map(n => Math.round(n * 100) / 100).join(' ')}Z`;
+    const n = slices.length === 1 ? make('circle', { r: R }) : make('path', { d: path([[0, 0], pnXY(s.from, R)]) + arc });
     n.setAttribute('class', s.id === 'left' ? 'pn-pale' : 'pn-slice');
+    under.append(n);
+    if (slices.length > 1) over.append(make('path', { class: 'pn-cut', d: path([[0, 0], pnXY(s.from, R + 1)]) }));
     if (s.id === 'left') return;
     n.dataset.id = s.id;
     n.addEventListener('pointerenter', () => onPoint(s.id));
     n.addEventListener('pointerleave', () => onPoint(null));
   });
-  if (!slices.length) add('circle', { class: 'pn-pale', r: R - 1 });
+  if (!slices.length) under.append(make('circle', { class: 'pn-pale', r: R }));
   labels.forEach(l => {
-    if (l.lead) add('path', { class: 'pn-lead', d: 'M' + l.lead.map(p => p.map(n => Math.round(n * 10) / 10).join(' ')).join('L') });
-    const t = add('text', { class: 'pn-label ' + (l.on ? l.id === 'left' ? 'on-pale' : 'on-slice' : 'beside ' + l.side), 'data-id': l.id });
-    l.lines.forEach((line, i) => { add('tspan', { x: l.x, y: l.y + (i - (l.lines.length - 1) / 2) * PN_LH }, t).textContent = line; });
-    if (l.lines.join(' ') !== l.full) add('title', {}, t).textContent = l.full;
+    const t = make('text', { class: 'pn-label ' + l.side, 'data-id': l.id });
+    l.lines.forEach((line, i) => {
+      const part = make('tspan', { x: l.x, y: l.y + (i - (l.lines.length - 1) / 2) * PN_LH });
+      part.textContent = line;
+      t.append(part);
+    });
+    if (l.cut) { const full = make('title'); full.textContent = l.full; t.append(full); }
+    over.append(make('path', { class: 'pn-lead', d: path(l.lead) }), t);
   });
 }
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (pnRedrawPie && !$('planningView').hidden) pnRedrawPie(); });

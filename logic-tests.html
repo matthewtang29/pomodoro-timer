@@ -291,6 +291,10 @@ const names = () => [...pie().querySelectorAll('.pn-label')].map(x => [...x.quer
       eq('the pie in words', said(), 'Pie chart of your total budget: Rent 40%, Trip 5%, left 55%');
       eq('the "Left" row', row(2).textContent, 'Left$55055%');
       row(0).dispatchEvent(new w.Event('pointerenter'));
+      const shade = pie().querySelector('.pn-shade');
+      ok('the branch shadow is there, cut off at the disc', !!shade.querySelector('image') && shade.getAttribute('clip-path') === 'url(#pnDisc)' && !!pie().querySelector('#pnDisc circle'));
+      eq('  the lines between slices are above it', pie().querySelectorAll('.pn-shade ~ g .pn-cut').length, 3);
+      eq('  and it catches no taps', shade.getAttribute('pointer-events'), 'none');
       eq('pointing at a row marks its slice only', [...pie().querySelectorAll('.pn-slice')].map(x => x.classList.contains('on')), [true, false]);
       row(0).dispatchEvent(new w.Event('pointerleave'));
       const box = row(1).querySelector('.pn-money input');
@@ -298,6 +302,7 @@ const names = () => [...pie().querySelectorAll('.pn-label')].map(x => [...x.quer
       type(box, '250');
       box.setSelectionRange(2, 2);
       eq('typing an amount updates its percentage and the pie', [shown(1)[0], said()], ['25%', 'Pie chart of your total budget: Rent 40%, Trip 25%, left 35%']);
+      ok('  without drawing the shadow anew', pie().querySelector('.pn-shade') === shade && pie().querySelectorAll('image').length === 1);
       ok('  in the same box, with the cursor kept', box.isConnected && $('pnBody').contains(box) && box.selectionStart === 2, box.selectionStart);
       const every = row(0).querySelector('.pn-every');
       every.value = 'once'; every.dispatchEvent(new w.Event('change'));
@@ -313,7 +318,7 @@ const names = () => [...pie().querySelectorAll('.pn-label')].map(x => [...x.quer
       ok('  and the note says so', /share of what you have planned/.test($('pnBody').querySelector('.pn-note').textContent));
       type(row(1).querySelector('.pn-money input'), '0');
       eq('a $0 line has no slice, and one line on its own is a whole circle', [...pie().querySelectorAll('.pn-slice')].map(x => x.tagName), ['circle']);
-      eq('  with its name on it', names(), ['Rent']);
+      eq('  with its name beside it, and no lines across it', [names(), pie().querySelectorAll('.pn-cut').length], [['Rent'], 0]);
       type(row(0).querySelector('.pn-money input'), '0');
       eq('all $0: an empty pie that says so', [pie().querySelectorAll('.pn-slice').length, said()], [0, 'Pie chart: nothing planned yet']);
       box.blur();   // an open text box keeps the weekly recap away, tested below
@@ -323,12 +328,15 @@ const names = () => [...pie().querySelectorAll('.pn-label')].map(x => [...x.quer
       const LONG = 'Replacement parts, tools and other small things for the workshop bench';
       for (const width of [300, 358, 680]) {
         const many = [900, 300, 60, 45, 12, 5, 35, 90, 25, 6, 220, 3].map((a, i) => ({ ...line('l' + i, a, 'once'), name: i === 4 ? LONG : ['Rent', 'Groceries', 'Climbing gym', 'Bus and train', '', 'Trip', 'Phone', 'Subscriptions', 'Haircuts', 'Laundry', 'Textbooks', 'Supercalifragilisticexpialidocious'][i] }));
-        const lay = g(`(() => { const l = ${JSON.stringify(many)}; return pnPieLayout(pnPieSlices(pnShares(l, { total: 2500, weeks: 10, months: 4 }), 2500), ${width}, { on: '600 16px sans-serif', by: '500 14px sans-serif' }); })()`);
-        const beside = lay.labels.filter(l => l.lead);
+        const lay = g(`(() => { const l = ${JSON.stringify(many)}; return pnPieLayout(pnPieSlices(pnShares(l, { total: 2500, weeks: 10, months: 4 }), 2500), ${width}, '500 14px sans-serif'); })()`);
+        const beside = lay.labels;
         const clash = beside.some((a, i) => beside.some((b, j) => j > i && a.side === b.side && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - .01));
         const out = beside.some(l => { const x = lay.cx + l.x; return (l.side === 'left' ? x - l.w : width - x - l.w) < -.5 || l.y - l.h / 2 < -lay.cy - .5 || l.y + l.h / 2 > lay.height - lay.cy + .5; });
         eq(`names round the pie at ${width}px: all 13 there, none overlap, none run off`, [lay.labels.length, clash, out], [13, false, false]);
       }
+      // one name too long to fit anywhere doesn't shrink the pie
+      const size = names => g(`pnPieLayout(${JSON.stringify(names.map((name, i) => ({ id: 'n' + i, name, from: i / names.length, to: (i + 1) / names.length })))}, 358, '500 14px sans-serif').R`);
+      eq('a name that is cut anyway leaves the pie its size', size(['Rent', 'Gas', 'Food', LONG]) >= size(['Rent', 'Gas', 'Food', 'Replacement']) - 2, true);
     }
 
     // ------------------------------------------------------------ planning.js: weekly spending (made-up numbers)
