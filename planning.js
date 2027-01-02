@@ -11,6 +11,8 @@
 //   spend     line, when, amount       what one budget line really cost in one week. line: the budget
 //                                      item's id, when: the week's first day, name: the line's name then.
 //                                      No item = not filled in, which isn't the same as amount 0.
+//             month                    only for a monthly line in a week that touches two months: the
+//                                      first day of the month it pays for
 //   packgroup                          a packing category
 //   packing   group, done              group: id of its packgroup
 //   recipe    link, ingredients, steps
@@ -53,6 +55,7 @@ function cleanPlanning(d) {
     }
     if (it.type === 'budget') { it.amount = Number.isFinite(it.amount) ? it.amount : 0; if (!PN_EVERY[it.every]) it.every = 'once'; }
     if (it.type === 'spend' && !(typeof it.line === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.when) && Number.isFinite(it.amount) && it.amount >= 0)) continue;
+    if (it.type === 'spend' && 'month' in it && !/^\d{4}-\d{2}-\d{2}$/.test(it.month)) delete it.month;
     out[id] = it;
   }
   return { items: out };
@@ -493,55 +496,102 @@ function pnThisWeek(info, today = todayKey()) {
 }
 const pnUsualView = () => { const info = pnTermInfo(); return todayKey() >= info.start && pnShares(pnList('budget'), info).planned > 0 ? 'spend' : 'plan'; };
 
-// Everything the Spending page shows for week w. Per line:
-//   est      its estimate a week: its total for the term / the term's weeks (null for a one-time line)
-//   weeks    what was spent in each week, null where nothing is filled in
-//   soFar, due    spent up to and including week w, and the estimates for those weeks
-//   blanks   the weeks up to w (from 0) still to fill in. A line planned at $0 has none to chase.
-// all: the same for the lines with an estimate together. once: the one-time lines together.
-function pnSpending(lines, info, entries, w) {
+// The term's months, as many as the plan counts monthly costs for, so they add up to the plan. They
+// start on the same day of the month as the term; the last one runs to the end of the term.
+function pnMonths(info) {
+  const [y, m, d] = info.start.split('-').map(Number);
+  const starts = Array.from({ length: info.months }, (_, i) => dayKey(new Date(y, m - 1 + i, Math.min(d, new Date(y, m + i, 0).getDate()))));
+  return starts.map((start, i) => ({ start, end: i === starts.length - 1 ? info.end : shiftKey(starts[i + 1], -1) }));
+}
+const pnMonthAt = (day, months) => Math.max(0, months.filter(m => m.start <= day).length - 1);
+// The months a week touches: one, or two when it straddles them
+const pnWeekMonths = (week, months) => months.map((m, i) => i).filter(i => i >= pnMonthAt(week.start, months) && i <= pnMonthAt(week.end, months));
+// The month a payment counts for: the one chosen for it, else the one holding the middle of its week
+function pnMonthOf(entry, week, months) {
+  const chosen = entry.month ? pnMonthAt(shiftKey(entry.month, 14), months) : -1;   // +14: still right after the term moves a little
+  if (pnWeekMonths(week, months).includes(chosen)) return chosen;
+  const middle = shiftKey(week.start, 3);
+  return pnMonthAt(middle < week.end ? middle : week.end, months);
+}
+// The month to suggest for a new payment: the earlier one, unless it is already paid or over
+function pnPayMonth(paid, est, week, months, today) {
+  const near = pnWeekMonths(week, months), a = near[0], b = near[near.length - 1];
+  const begun = today >= months[b].start && today <= week.end;
+  return a === b || !(begun || (est > 0 && (paid[a] || 0) > est - .5)) ? a : b;
+}
+
+// Everything the Spending page shows for week w. Each line is compared by its own setting, every:
+//   week     the week's amount; so far = every week up to w
+//   month    the month's whole amount, with all the payments in that month; so far = every month up
+//            to that one. picks: { line: month } chosen before anything was typed
+//   once     the whole amount, over the whole term
+// Per line:
+//   est      what one week, one month or the one time should cost
+//   parts    what was spent in each week or month, null where nothing is filled in
+//   at       the week or month shown, paid: what was spent in it
+//   soFar, due    spent up to and including that one, and what it should be
+//   blanks   the weeks up to w, or the finished months, with nothing filled in. None for a $0 line.
+//   open     the month isn't over yet, so what isn't spent is left, not saved
+//   spent    what is in the box: the amount in week w
+function pnSpending(lines, info, entries, w, picks = {}, today = todayKey()) {
   const sum = l => l.reduce((n, v) => n + (v || 0), 0);
+  const weeks = pnWeeks(info), months = pnMonths(info);
   let outside = false;
   const rows = lines.map(it => {
-    const weeks = Array(info.weeks).fill(null);
-    entries.filter(e => e.line === it.id).forEach(e => {
+    const mine = entries.filter(e => e.line === it.id).map(e => {
       const at = pnWeekOf(e.when, info);
       outside = outside || at.outside;
-      weeks[at.i] = (weeks[at.i] || 0) + e.amount;
+      return { amount: e.amount, week: at.i, month: pnMonthOf(e, weeks[at.i], months) };
     });
-    const total = pnLineTotal(it, info), est = it.every === 'once' ? null : total / info.weeks;
-    const blanks = est > 0 ? weeks.slice(0, w + 1).map((v, i) => (v === null ? i : -1)).filter(i => i >= 0) : [];
-    return { id: it.id, name: it.name, total, est, weeks, spent: weeks[w], soFar: sum(weeks.slice(0, w + 1)), due: est === null ? null : est * (w + 1), ever: sum(weeks), blanks };
+    const by = (key, count) => mine.reduce((l, e) => { l[e[key]] = (l[e[key]] || 0) + e.amount; return l; }, Array(count).fill(null));
+    const inWeek = by('week', info.weeks), ever = sum(inWeek);
+    const row = { id: it.id, name: it.name, every: it.every, est: it.amount, total: pnLineTotal(it, info), spent: inWeek[w], ever };
+    if (it.every === 'once') return { ...row, parts: [], paid: ever, soFar: ever, due: it.amount, blanks: [], open: true };
+    const monthly = it.every === 'month', parts = monthly ? by('month', info.months) : inWeek;
+    const here = monthly && mine.find(e => e.week === w);
+    const at = !monthly ? w : here ? here.month : picks[it.id] ?? pnPayMonth(parts, it.amount, weeks[w], months, today);
+    const blanks = it.amount > 0 ? parts.map((v, i) => i).filter(i => i <= at && parts[i] === null && (!monthly || months[i].end < today)) : [];
+    return { ...row, parts, at, paid: parts[at], soFar: sum(parts.slice(0, at + 1)), due: it.amount * (at + 1), blanks, open: monthly && months[at].end >= today };
   });
-  const weekly = rows.filter(r => r.est !== null), single = rows.filter(r => r.est === null);
-  const weeks = Array.from({ length: info.weeks }, (_, i) => ({
-    spent: weekly.every(r => r.weeks[i] === null) ? null : sum(weekly.map(r => r.weeks[i])),
-    once: sum(single.map(r => r.weeks[i])),
-    blank: weekly.filter(r => r.est > 0 && r.weeks[i] === null).length,
-  }));
-  return { rows, weeks, outside, ever: sum(rows.map(r => r.ever)), planned: sum(rows.map(r => r.total)),
-    all: { est: sum(weekly.map(r => r.est)), spent: weeks[w].spent, soFar: sum(weekly.map(r => r.soFar)), due: sum(weekly.map(r => r.due)),
-      blanks: weeks.map((x, i) => (i <= w && x.blank ? i : -1)).filter(i => i >= 0) },
-    once: { total: sum(single.map(r => r.total)), spent: sum(single.map(r => r.ever)), lines: single.length } };
+  // the lines of one kind together, for each week or month
+  const kind = (every, count, over) => {
+    const list = rows.filter(x => x.every === every);
+    return { lines: list.length, est: sum(list.map(x => x.est)), parts: Array.from({ length: count }, (_, i) => ({
+      spent: list.every(x => x.parts[i] === null) ? null : sum(list.map(x => x.parts[i])),
+      blank: over(i) ? list.filter(x => x.est > 0 && x.parts[i] === null).length : 0 })) };
+  };
+  const week = kind('week', info.weeks, () => true), month = kind('month', info.months, i => months[i].end < today);
+  const middle = shiftKey(weeks[w].start, 3);
+  month.at = pnMonthAt(today >= weeks[w].start && today <= weeks[w].end ? today : middle < weeks[w].end ? middle : weeks[w].end, months);
+  month.open = months[month.at].end >= today;
+  const past = week.parts.slice(0, w + 1).concat(month.parts.slice(0, month.at + 1));
+  return { rows, week, month, outside, ever: sum(rows.map(x => x.ever)), planned: sum(rows.map(x => x.total)), once: sum(rows.filter(x => x.every === 'once').map(x => x.ever)),
+    all: { soFar: sum(past.map(x => x.spent)), due: week.est * (w + 1) + month.est * (month.at + 1), gaps: sum(past.map(x => x.blank)), open: month.lines > 0 && month.open } };
 }
 const pnWhole = n => pnMoney(Math.round(n));
-const pnAbout = n => (n > 0 && n < .5 ? 'under $1' : Math.abs(n - Math.round(n)) < .005 ? pnWhole(n) : `about ${pnWhole(n)}`);
-// Typing "$212" each week for an estimate of $211.76 isn't overspending: up to 50 cents a week (and
-// 1% of the sum) counts as on estimate.
-const pnGap = (spent, plan, weeks = 1) => { const d = spent - plan; return Math.abs(d) < Math.max(.5, Math.min(.5 * weeks, plan / 100)) ? 0 : Math.round(d); };
-const pnDiff = (spent, plan, weeks) => { const d = pnGap(spent, plan, weeks); return d > 0 ? `${pnMoney(d)} over` : d < 0 ? `${pnMoney(-d)} under` : 'On estimate'; };
-const pnIsOver = (spent, plan, weeks) => pnGap(spent, plan, weeks) > 0;
-// "Week 2 isn't filled in", "Weeks 2, 3 and 5 aren't filled in", "9 weeks aren't filled in"
-function pnBlankText(blanks) {
-  const n = blanks.map(i => i + 1);
-  return n.length === 1 ? `Week ${n[0]} isn’t filled in` : n.length > 3 ? `${n.length} weeks aren’t filled in` : `Weeks ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]} aren’t filled in`;
+const pnGap = (spent, plan) => (Math.abs(spent - plan) < .5 ? 0 : Math.round(spent - plan));
+const pnIsOver = (spent, plan) => pnGap(spent, plan) > 0;
+// open: there is still time to spend the rest, so it is "left" and never "under"
+const pnDiff = (spent, plan, open) => { const d = pnGap(spent, plan); return d > 0 ? `${pnMoney(d)} over` : d < 0 ? `${pnMoney(-d)} ${open ? 'left' : 'under'}` : 'On estimate'; };
+// Jan 15 – Feb 14
+const pnDay = k => `${MO[k.slice(5, 7) - 1]} ${+k.slice(8)}`;
+const pnSpan = x => `${pnDay(x.start)} – ${x.start.slice(0, 7) === x.end.slice(0, 7) ? +x.end.slice(8) : pnDay(x.end)}`;
+// "March" for a calendar month (the last one may stop early), else its dates
+const pnIsMonth = m => m.start.endsWith('-01') && m.start.slice(0, 7) === m.end.slice(0, 7);
+const pnMonthName = m => (pnIsMonth(m) ? MONTH_NAMES[m.start.slice(5, 7) - 1] : pnSpan(m));
+// "Week 2 isn't filled in", "January and February aren't filled in", "9 weeks aren't filled in"
+function pnBlankText(blanks, months) {
+  const n = blanks.map(i => (months ? pnMonthName(months[i]) : i + 1)), many = n.length > 1;
+  return n.length > 3 ? `${n.length} ${months ? 'months' : 'weeks'} aren’t filled in`
+    : `${months ? '' : many ? 'Weeks ' : 'Week '}${many ? `${n.slice(0, -1).join(', ')} and ` : ''}${n[n.length - 1]} ${many ? 'aren’t' : 'isn’t'} filled in`;
 }
-// "$20 under so far", but never "under" while a week is missing: a gap isn't money saved
-const pnSoFarText = (r, weeks) => {
-  const said = pnDiff(r.soFar, r.due, weeks) + (pnGap(r.soFar, r.due, weeks) ? ' so far' : '');
-  if (pnIsOver(r.soFar, r.due, weeks)) return said + (r.blanks.length ? '. ' + pnBlankText(r.blanks) : '');
-  return r.blanks.length ? pnBlankText(r.blanks) : r.due > 0 || r.soFar > 0 ? said : '';
-};
+// "$20 under so far", but never "under" while one is missing: a gap isn't money saved
+function pnSoFarText(x, months) {
+  const over = pnIsOver(x.soFar, x.due), gaps = x.blanks.length ? pnBlankText(x.blanks, months) : '';
+  if (gaps && !over) return gaps;
+  if (!(x.due > 0 || x.soFar > 0)) return '';
+  return pnDiff(x.soFar, x.due, x.open) + (pnGap(x.soFar, x.due) && !(x.open && !over) ? ' so far' : '') + (gaps ? '. ' + gaps : '');
+}
 
 // One item per line and week, with an id made from both: two devices filling in different boxes
 // never touch the same item, and the same box on two devices is the same item.
@@ -552,8 +602,9 @@ function pnSpendId(line, when) {
   for (const ch of line) { a = (a * 33 ^ ch.charCodeAt(0)) >>> 0; b = (b * 31 + ch.charCodeAt(0)) >>> 0; }
   return `sp-${line.slice(0, 20)}-${a.toString(36)}${b.toString(36)}-${when}`;
 }
-// text: what is in the box. Empty takes the amount away; "0" is a real $0.
-function pnSetSpend(lineId, w, text) {
+// text: what is in the box. Empty takes the amount away; "0" is a real $0. month: the first day of
+// the month it pays for, where the week leaves a choice.
+function pnSetSpend(lineId, w, text, month) {
   const line = planning.items[lineId], info = pnTermInfo();
   if (!line) return;
   const [keep, ...more] = pnList('spend').filter(e => e.line === lineId && pnWeekOf(e.when, info).i === w);
@@ -561,7 +612,7 @@ function pnSetSpend(lineId, w, text) {
   if (!/\d/.test(text)) { if (keep) delete planning.items[keep.id]; }
   else {
     const when = pnWeeks(info)[w].start, id = keep ? keep.id : pnSpendId(lineId, when);
-    planning.items[id] = { ...(keep || { id, term: pnTermKey(), type: 'spend', order: 0, line: lineId, when }), name: line.name, amount: pnNumber(text) };
+    planning.items[id] = { ...(keep || { id, term: pnTermKey(), type: 'spend', order: 0, line: lineId, when }), name: line.name, amount: pnNumber(text), ...(month && { month }) };
   }
   pnSaveSoon();
 }
@@ -570,8 +621,7 @@ function pnSpend(body) {
   const info = pnTermInfo(), weeks = pnWeeks(info), lines = pnList('budget');
   const current = pnThisWeek(info), early = todayKey() < info.start;
   const w = pnWeek === null ? (current === null ? (early ? 0 : weeks.length - 1) : current) : Math.min(pnWeek, weeks.length - 1);
-  const day = k => { const d = keyToDate(k); return `${MO[d.getMonth()]} ${d.getDate()}`; };
-  const span = x => { const a = day(x.start), b = day(x.end); return a.split(' ')[0] === b.split(' ')[0] ? `${a} – ${b.split(' ')[1]}` : `${a} – ${b}`; };
+  const months = pnMonths(info), near = pnWeekMonths(weeks[w], months);
   const go = (i, focus) => { pnFlush(); pnWeek = i; renderPlanning(); const n = focus && $('pnBody').querySelector(focus); if (n && !n.disabled) n.focus(); };
 
   // the week, and a way to the others
@@ -586,39 +636,41 @@ function pnSpend(body) {
   };
   const title = el('div', 'pn-wtitle');
   const long = Math.round((keyToDate(weeks[w].end) - keyToDate(weeks[w].start)) / 864e5) + 1;
-  title.append(el('h3', null, `Week ${w + 1}`), el('p', null, span(weeks[w]) + (long === 7 ? '' : ` · the last week, ${long} days`)));
+  title.append(el('h3', null, `Week ${w + 1}`), el('p', null, pnSpan(weeks[w]) + (long === 7 ? '' : ` · the last week, ${long} days`)));
   head.append(arrow('pnWPrev', 'Previous week', 'M15 5l-7 7 7 7', w - 1), title, arrow('pnWNext', 'Next week', 'M9 5l7 7-7 7', w + 1));
   if (current !== null && w !== current) head.append(pnBtn('Back to this week', () => go(null, '#pnWPrev'), 'small pn-now'));
   body.append(head);
-  const when = early ? `The term starts ${day(info.start)}. You can already fill in weeks you have paid for.`
-    : current === null ? `The term ended ${day(info.end)}. You can still fill in any week.`
+  const when = early ? `The term starts ${pnDay(info.start)}. You can already fill in weeks you have paid for.`
+    : current === null ? `The term ended ${pnDay(info.end)}. You can still fill in any week.`
     : w > current ? 'This week hasn’t started yet.' : '';
   if (when) body.append(el('p', 'pn-note', when));
 
   const stats = el('div', 'pn-sum');
   const stat = label => { const d = el('div', 'pn-stat'), b = el('b'), s = el('small'); d.append(el('span', null, label), b, s); stats.append(d); return { b, s }; };
-  const sWeek = stat(w === current ? 'Spent this week' : `Spent in week ${w + 1}`), sFar = stat(`Spent by the end of week ${w + 1}`), sLeft = stat(info.total ? 'Left of your total budget' : 'Left of what you planned');
+  const has = every => lines.some(l => l.every === every);
+  const sWeek = has('week') && stat(w === current ? 'Weekly costs this week' : `Weekly costs in week ${w + 1}`), sMonth = has('month') && stat('');
+  const sFar = (sWeek || sMonth) && stat('Spent so far'), sLeft = stat(info.total ? 'Left of your total budget' : 'Left of what you planned');
   body.append(stats);
 
   // one row per category
   const table = el('div', 'pn-spend');
   const names = el('div', 'pn-srow pn-shead'); names.setAttribute('aria-hidden', 'true');
-  ['Category', 'Spent', w === current ? 'This week' : `Week ${w + 1}`, `Weeks 1 to ${w + 1}`].forEach(t => names.append(el('span', null, t)));
-  if (!w) names.lastChild.textContent = 'Week 1';
+  ['Category', 'Spent', 'Against your plan', 'So far'].forEach(t => names.append(el('span', null, t)));
   table.append(names);
-  const cells = new Map();
+  const cells = new Map(), picks = {};   // picks: the month chosen for a box with nothing in it yet
   const first = pnSpending(lines, info, pnList('spend'), w);
   lines.forEach((it, n) => {
     const row = el('div', 'pn-srow'), r = first.rows[n];
     const name = el('div', 'pn-sname');
-    name.append(el('b', null, it.name), el('span', null, r.est === null ? `${pnMoney(r.total)} one time` : `${pnAbout(r.est)} a week`));
+    name.append(el('b', null, it.name), el('span', null, `${pnMoney(r.est)} ${it.every === 'once' ? 'one time' : 'a ' + it.every}`));
     const box = el('label', 'pn-money pn-paid'), input = el('input');
     input.type = 'text'; input.inputMode = 'decimal'; input.autocomplete = 'off'; input.enterKeyHint = 'next';
     const shown = v => (v === null ? '' : v.toLocaleString('en-CA', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }));
     input.value = shown(r.spent);
     input.setAttribute('aria-label', `Spent on ${it.name}, week ${w + 1}`);
     input.addEventListener('focus', () => input.select());
-    input.addEventListener('input', () => { pnSetSpend(it.id, w, input.value); paint(); });
+    const pays = it.every === 'month' && near.length > 1;   // this week touches two months: say which one it pays for
+    input.addEventListener('input', () => { pnSetSpend(it.id, w, input.value, pays && months[cells.get(it.id).at].start); paint(); });
     input.addEventListener('blur', () => { input.value = /\d/.test(input.value) ? shown(pnNumber(input.value)) : ''; });
     input.addEventListener('keydown', e => {   // Enter: on to the next box
       if (e.key !== 'Enter') return;
@@ -627,10 +679,25 @@ function pnSpend(body) {
       if (next) next.focus(); else input.blur();
     });
     box.append(el('span', null, '$'), input);
-    const week = el('span', 'pn-sweek'), far = el('div', 'pn-sfar'), farSum = el('b'), farText = el('span');
-    far.append(farSum, farText);
-    cells.set(it.id, { week, farSum, farText });
-    row.append(name, box, week, far);
+    const plan = el('div', 'pn-splan'), planText = el('b'), planSum = el('span'), far = el('div', 'pn-sfar'), farSum = el('b'), farText = el('span');
+    plan.append(planText, planSum); far.append(farSum, farText);
+    row.append(name, box, plan, far);
+    const choice = [];
+    if (pays) {
+      const ask = el('div', 'pn-counts'), seg = el('div', 'seg');
+      seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', `The month this ${it.name} payment counts for`);
+      near.forEach(m => {
+        const b = pnBtn(pnMonthName(months[m]), () => {
+          picks[it.id] = m;
+          if (/\d/.test(input.value)) pnSetSpend(it.id, w, input.value, months[m].start);
+          paint();
+        }, 'plain');
+        choice.push([m, b]); seg.append(b);
+      });
+      ask.append(el('span', null, 'Counts for'), seg);
+      row.append(ask);
+    }
+    cells.set(it.id, { plan, planText, planSum, far, farSum, farText, choice, at: r.at });
     table.append(row);
   });
   body.append(table);
@@ -641,76 +708,80 @@ function pnSpend(body) {
   const pastSum = el('summary'), pastList = el('div', 'pn-pastlist');
   past.append(pastSum, pastList);
   const until = current === null ? (early ? 0 : weeks.length) : current + 1;   // the weeks that have begun
-  if (until > 1) body.append(past);
+  if (until > 1 && (sWeek || sMonth)) body.append(past);
 
-  // where the estimates come from, with a category of your own as the example
-  const ex = lines.find(l => l.every === 'month' && l.amount > 0) || lines.find(l => l.every === 'week' && l.amount > 0);
-  if (ex) {
-    const t = pnLineTotal(ex, info);
-    body.append(el('p', 'pn-note pn-how', `Estimates come from your plan: what a category costs over the term, split evenly over its ${info.weeks} weeks. ${ex.name} is `
-      + (ex.every === 'month' ? `${pnMoney(ex.amount)} × ${info.months} months = ${pnMoney(t)}, and ${pnMoney(t)} ÷ ${info.weeks} is ${pnAbout(t / info.weeks)} a week.` : `${pnMoney(ex.amount)} a week, ${pnMoney(t)} in all.`)
-      + ' If you change the plan, the estimates for past weeks change too.'));
-  }
-  body.append(el('p', 'pn-note', 'Leave a box empty if you don’t know yet. Type 0 if you spent nothing.'));
+  body.append(el('p', 'pn-note pn-how', 'Each category is compared by how often you set it in Plan: each week, each month or one time. Leave a box empty if you don’t know yet, and type 0 if you spent nothing.'));
   if (first.outside) body.append(el('p', 'pn-note', 'Some amounts were entered for dates that are now outside the term. They are counted in the first or last week.'));
 
   // the sums follow the boxes without redrawing them
   function paint() {
-    const s = pnSpending(pnList('budget'), info, pnList('spend'), w), a = s.all;
+    const s = pnSpending(pnList('budget'), info, pnList('spend'), w, picks), a = s.all;
     const say = (node, text, over) => { node.textContent = text; node.classList.toggle('over', !!over); };
     s.rows.forEach(r => {
       const c = cells.get(r.id);
       if (!c) return;
-      if (r.est === null) {
-        say(c.week, r.spent === null ? '' : 'One-time cost');
-        c.farSum.textContent = `${pnMoney(r.ever)} of ${pnMoney(r.total)}`;
-        say(c.farText, pnIsOver(r.ever, r.total) ? `${pnDiff(r.ever, r.total)} the whole amount` : r.ever ? `${pnMoney(Math.round((r.total - r.ever) * 100) / 100)} left` : 'Nothing entered yet', pnIsOver(r.ever, r.total));
-        return;
-      }
-      say(c.week, r.spent === null ? (r.est > 0 ? 'Not filled in' : '') : pnDiff(r.spent, r.est), r.spent !== null && pnIsOver(r.spent, r.est));
-      c.week.classList.toggle('blank', r.spent === null);
+      c.at = r.at;
+      c.choice.forEach(([m, b]) => b.setAttribute('aria-pressed', String(m === r.at)));
+      const blank = r.paid === null && !r.open, over = pnIsOver(r.paid, r.est);
+      say(c.planText, blank ? (r.est > 0 ? 'Not filled in' : '') : r.est > 0 || r.paid ? pnDiff(r.paid, r.est, r.open) : '', over);
+      c.plan.classList.toggle('blank', blank);
+      const of = `${pnWhole(r.paid)} of ${pnWhole(r.est)}`, m = months[r.at];
+      c.planSum.textContent = r.every === 'once' ? `${of} in all` : r.every === 'month' ? of + (pnIsMonth(m) ? ' in ' : ', ') + pnMonthName(m) : '';
+      c.far.hidden = !r.at;   // the first week or month, or a one-time cost: said already
       c.farSum.textContent = `${pnWhole(r.soFar)} of ${pnWhole(r.due)}`;
-      say(c.farText, pnSoFarText(r, w + 1), pnIsOver(r.soFar, r.due, w + 1));
+      say(c.farText, pnSoFarText(r, r.every === 'month' && months), pnIsOver(r.soFar, r.due));
     });
-    // a line under a big number: what it is out of, then how that is going
-    const under = (node, of, text, over, ...more) => {
-      node.textContent = `of ${of}`;
-      const add = (t, cls) => { if (t) node.append(' · ', el('span', cls, t)); };
-      add(text, over ? 'over' : '');
-      more.forEach(t => add(t));
+    // a big number, what it is out of, then how that is going
+    const tell = (node, spent, plan, gaps, open, more) => {
+      const over = pnIsOver(spent, plan);
+      node.b.textContent = pnWhole(spent);
+      node.s.textContent = `of ${pnWhole(plan)}`;
+      const add = (t, cls) => { if (t) node.s.append(' · ', el('span', cls, t)); };
+      if (over || (!gaps && plan > 0)) add(pnDiff(spent, plan, open), over ? 'over' : '');
+      add(gaps ? `${gaps} still to fill in` : '');
+      add(more);
     };
-    const blank = s.weeks[w].blank, once = s.weeks[w].once;
-    const over = a.spent !== null && pnIsOver(a.spent, a.est);
-    sWeek.b.textContent = pnMoney(a.spent || 0);
-    under(sWeek.s, pnAbout(a.est), over || (!blank && a.est > 0) ? pnDiff(a.spent || 0, a.est) : '', over,
-      blank ? `${blank} still to fill in` : '', once ? `plus ${pnMoney(once)} one-time` : '');
-    sFar.b.textContent = pnWhole(a.soFar);
-    under(sFar.s, pnWhole(a.due), pnSoFarText(a, w + 1), pnIsOver(a.soFar, a.due, w + 1), s.once.lines ? 'one-time costs not counted' : '');
+    if (sWeek) tell(sWeek, s.week.parts[w].spent || 0, s.week.est, s.week.parts[w].blank);
+    if (sMonth) {
+      const m = s.month, name = months[m.at];
+      sMonth.b.parentNode.firstChild.textContent = `Monthly costs${pnIsMonth(name) ? ' in' : ','} ${pnMonthName(name)}`;
+      tell(sMonth, m.parts[m.at].spent || 0, m.est, m.parts[m.at].blank, m.open);
+    }
+    if (sFar) tell(sFar, a.soFar, a.due, a.gaps, a.open, s.once ? `plus ${pnWhole(s.once)} one-time` : '');
     const base = info.total || s.planned;
     sLeft.b.textContent = pnWhole(base - s.ever);
     sLeft.b.classList.toggle('over', base - s.ever < 0);
-    sLeft.s.textContent = `${pnWhole(s.ever)} of ${pnWhole(base)} spent in all weeks${s.once.lines ? ', with one-time costs' : ''}`;
+    sLeft.s.textContent = `${pnWhole(s.ever)} of ${pnWhole(base)} spent`;
 
-    const gaps = s.weeks.slice(0, until).filter(x => x.blank).length;
-    pastSum.textContent = '';
-    pastSum.append(el('b', null, 'All weeks so far'), el('span', null, gaps ? `${gaps} of ${until} not fully filled in` : 'all filled in'));
-    const most = Math.max(a.est, ...s.weeks.slice(0, until).map(x => x.spent || 0)) || 1;
+    // every month and week that has begun: its bar, with a line where the plan is
     pastList.textContent = '';
-    pastList.append(el('p', 'pn-note', 'The line across each bar is the week’s estimate. One-time costs are left out.'));
-    s.weeks.slice(0, until).forEach((x, i) => {
-      const b = el('button', 'pn-pweek'); b.type = 'button';
-      if (i === w) b.setAttribute('aria-current', 'true');
-      const bar = el('span', 'pn-pbar'), fill = el('i'), mark = el('u');
-      fill.style.width = (x.spent || 0) / most * 100 + '%'; mark.style.left = a.est / most * 100 + '%';
-      bar.append(fill, mark);
-      const overIt = x.spent !== null && pnIsOver(x.spent, a.est);
-      const said = el('span', 'pn-psaid', x.spent === null && x.blank ? 'Not filled in' : (overIt || !x.blank ? pnDiff(x.spent || 0, a.est) : '') + (x.blank ? `${overIt ? ', ' : ''}${x.blank} blank` : ''));
-      said.classList.toggle('over', overIt);
-      const label = el('span', 'pn-pname'); label.append(el('b', null, `Week ${i + 1}`), el('span', null, span(weeks[i])));
-      b.append(label, bar, el('b', 'pn-pspent', x.spent === null ? '' : pnWhole(x.spent)), said);
-      b.addEventListener('click', () => { go(i, '#pnWNext'); $('pnBody').querySelector('.pn-week').scrollIntoView({ block: 'nearest' }); });
-      pastList.append(b);
-    });
+    let gaps = 0;
+    const list = (kind, count, name, open, to) => {
+      const parts = kind.parts.slice(0, count), most = Math.max(kind.est, ...parts.map(x => x.spent || 0)) || 1;
+      if (kind.lines) parts.forEach((x, i) => {
+        gaps += x.blank;
+        const b = el('button', 'pn-pweek'); b.type = 'button';
+        if (kind === s.week && i === w) b.setAttribute('aria-current', 'true');
+        b.classList.toggle('gap', !i && pastList.childElementCount > 0);
+        const bar = el('span', 'pn-pbar'), fill = el('i'), mark = el('u');
+        fill.style.width = (x.spent || 0) / most * 100 + '%'; mark.style.left = kind.est / most * 100 + '%';
+        bar.append(fill, mark);
+        const over = pnIsOver(x.spent, kind.est), none = x.spent === null && x.blank;
+        const said = el('span', 'pn-psaid', none ? 'Not filled in' : [over || !x.blank ? pnDiff(x.spent, kind.est, open(i)) : '', x.blank ? `${x.blank} to fill in` : ''].filter(Boolean).join(', '));
+        said.classList.toggle('over', over);
+        const label = el('span', 'pn-pname'); label.append(...name(i));
+        b.append(label, bar, el('b', 'pn-pspent', x.spent === null ? '' : pnWhole(x.spent)), said);
+        b.addEventListener('click', () => { go(to(i), '#pnWNext'); $('pnBody').querySelector('.pn-week').scrollIntoView({ block: 'nearest' }); });
+        pastList.append(b);
+      });
+    };
+    const begun = early ? 0 : pnMonthAt(todayKey(), months) + 1;
+    list(s.month, begun, i => [el('b', null, pnMonthName(months[i]))], i => months[i].end >= todayKey(),
+      i => (i === begun - 1 && current !== null ? current : Math.max(0, weeks.findIndex(x => x.start >= months[i].start))));
+    list(s.week, until, i => [el('b', null, `Week ${i + 1}`), el('span', null, pnSpan(weeks[i]))], () => false, i => i);
+    pastList.prepend(el('p', 'pn-note', 'The line across each bar is your plan.'));
+    pastSum.textContent = '';
+    pastSum.append(el('b', null, sWeek && sMonth ? 'All months and weeks so far' : sMonth ? 'All months so far' : 'All weeks so far'), el('span', null, gaps ? `${gaps} still to fill in` : 'all filled in'));
   }
   paint();
 }

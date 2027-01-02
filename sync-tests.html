@@ -752,6 +752,28 @@
     d = await start(OLD, false); await wait(2000);
     check('once it updates, they are all back at the first start', has(d, all), Object.keys(d.items()));
 
+    group('The month a payment counts for');
+    const m13 = 'sp-gas-2031-03-26';
+    d.g("pnSetSpend('gas', 12, '40', '2031-04-01')");
+    await wait(4000);
+    check('goes up with the entry, within the published rules', at(m13).month === '2031-04-01' && at(m13).amount === 40 && Object.keys(at(m13)).length <= 31, at(m13));
+    d.stop();
+    d = await start(OLD, true); await wait(1500);
+    d.g("pnSet('gas', 'amount', 130); pnFlush()"); await wait(4000);
+    check('a device on the old version leaves it alone', at('gas').amount === 130 && at(m13).month === '2031-04-01' && !at(m13).deleted, at(m13));
+    d.stop();
+    d = await start(A); await wait(2000);
+    check('another device gets it', d.items()[m13] && d.items()[m13].month === '2031-04-01', d.items()[m13]);
+    d.g("pnSetSpend('gas', 12, '40', '2031-03-01')"); await wait(4000);
+    check('changing only the month syncs too', at(m13).month === '2031-03-01' && at(m13).amount === 40, at(m13));
+    d.g("pnSetSpend('gas', 12, '45')"); await wait(4000);
+    check('an amount typed without a choice keeps the month', at(m13).month === '2031-03-01' && at(m13).amount === 45, at(m13));
+    check('entries with no month are as they were', !('month' in at(g1)) && at(g1).amount === 30, at(g1));
+    d.g("pnSetSpend('gas', 12, '')"); await wait(4000);
+    check('emptying the box deletes it', at(m13).deleted === true, at(m13));
+    d.stop();
+    d = await start(OLD, false); await wait(2000);
+
     group('Deleting a category, and Undo');
     d.g("pnDelete(['gas', ...pnList('spend').filter(s => s.line === 'gas').map(s => s.id)], 'Gas')");
     await wait(3500);

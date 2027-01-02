@@ -353,54 +353,89 @@ const names = () => [...pie().querySelectorAll('.pn-label')].map(x => [...x.quer
       eq('an amount stays in its week; outside the term it goes to the nearest', ['2031-01-08', '2030-12-01', '2031-06-01'].map(d => call('pnWeekOf', d, T)), [{ i: 1, outside: false }, { i: 0, outside: true }, { i: 16, outside: true }]);
       eq('the term now starts two days later or earlier: week 2 is still week 2', ['2031-01-03', '2030-12-30'].map(d => call('pnWeekOf', '2031-01-08', { ...T, start: d }).i), [1, 1]);
 
-      const lines = [{ id: 'gas', name: 'Gas', amount: 110, every: 'month' }, { id: 'food', name: 'Food', amount: 50, every: 'week' }, { id: 'books', name: 'Books', amount: 200, every: 'once' }, { id: 'free', name: 'Free', amount: 0, every: 'week' }];
-      const e = (line, n, amount) => ({ line, when: weeks[n].start, amount });
-      let s = call('pnSpending', lines, T, [e('gas', 0, 20), e('gas', 2, 40), e('food', 0, 50), e('food', 1, 50), e('food', 2, 0), e('books', 1, 120), e('gone', 0, 999)], 2);
+      // months: as many as the plan counts, from the term's first day
+      const months = call('pnMonths', T), names = (...a) => call('pnMonths', info(...a)).map(m => g(`pnMonthName(${JSON.stringify(m)})`));
+      eq('a term from January 1: the calendar months', [months.length, months[1], names('2031-01-01', '2031-04-30', 17)], [4, { start: '2031-02-01', end: '2031-02-28' }, ['January', 'February', 'March', 'April']]);
+      eq('a term from the 15th: its own months, the last one to the end of the term', names('2031-01-15', '2031-04-20', 14, 3), ['Jan 15 – Feb 14', 'Feb 15 – Mar 14', 'Mar 15 – Apr 20']);
+      eq('a term from the 31st', names('2031-01-31', '2031-04-29', 13, 3), ['Jan 31 – Feb 27', 'Feb 28 – Mar 30', 'Mar 31 – Apr 29']);
+      eq('a last month that stops early is still that month; one that runs on shows its dates', [names('2031-01-01', '2031-02-20', 7, 2), names('2031-01-01', '2031-03-10', 10, 2)], [['January', 'February'], ['January', 'Feb 1 – Mar 10']]);
+
+      const lines = [{ id: 'rent', name: 'Rent', amount: 900, every: 'month' }, { id: 'gas', name: 'Gas', amount: 110, every: 'month' }, { id: 'food', name: 'Food', amount: 50, every: 'week' }, { id: 'tfsa', name: 'TFSA', amount: 500, every: 'once' }, { id: 'free', name: 'Free', amount: 0, every: 'week' }];
+      const e = (line, n, amount, month) => ({ line, when: weeks[n].start, amount, ...(month && { month }) });
+      let s, list = lines;
+      const spend = (entries, n, today, picks = {}) => (s = call('pnSpending', list, T, entries, n, picks, today));
       const r = id => s.rows.find(x => x.id === id);
-      near('weekly estimate: $110 a month × 4 months / 17 weeks', r('gas').est, 440 / 17, .001);
-      near('  what it should be by the end of week 3', r('gas').due, 3 * 440 / 17, .001);
-      eq('  spent so far, and the week left blank', [r('gas').soFar, r('gas').blanks], [60, [1]]);
-      eq('$0 is filled in, not blank', [r('food').spent, r('food').soFar, r('food').blanks], [0, 100, []]);
-      eq('a one-time cost has no weekly estimate; the whole amount counts', [r('books').est, r('books').ever, s.once], [null, 120, { total: 200, spent: 120, lines: 1 }]);
-      eq('a line planned at $0 is never "missing"', r('free').blanks, []);
-      eq('all together: one-time costs and deleted categories left out', [s.all.soFar, s.all.spent, s.all.blanks, s.ever], [160, 40, [1], 280]);
-      const say = (x, n) => call('pnSoFarText', x, n);
-      eq('a gap never reads as money saved', say(r('gas'), 3), 'Week 2 isn’t filled in');
-      eq('  over is said even with gaps', say({ soFar: 100, due: 60, blanks: [1, 2] }, 3), '$40 over so far. Weeks 2 and 3 aren’t filled in');
-      eq('  nothing missing: under, on and over', [say({ soFar: 50, due: 60, blanks: [] }, 3), say({ soFar: 848, due: 847.06, blanks: [] }, 4), say({ soFar: 68, due: 60, blanks: [] }, 3)], ['$10 under so far', 'On estimate', '$8 over so far']);
-      eq('this week in words', [[34, 25.88], [20, 25], [25.9, 26]].map(x => call('pnDiff', ...x)), ['$8 over', '$5 under', 'On estimate']);
-      lines[0].amount = 220;
-      s = call('pnSpending', lines, T, [e('gas', 0, 20)], 0);
-      near('a changed plan changes the estimate, not what was spent', r('gas').est, 880 / 17, .001);
-      eq('', r('gas').spent, 20);
-      eq('no lines: no NaN', call('pnSpending', [], T, [], 0).all, { est: 0, spent: null, soFar: 0, due: 0, blanks: [] });
+      const says = x => call('pnDiff', x.paid, x.est, x.open), far = x => call('pnSoFarText', x, x.every === 'month' ? months : null);
+      spend([e('rent', 0, 900), e('gas', 0, 34), e('gas', 2, 30), e('food', 0, 50), e('food', 2, 58), e('tfsa', 1, 200), e('gone', 0, 999)], 2, '2031-01-20');
+      eq('by month: rent paid in one go is on estimate, in every week of that month', [says(r('rent')), r('rent').spent], ['On estimate', null]);
+      eq('  gas in several weeks adds up, and the rest is left', [r('gas').paid, says(r('gas')), r('gas').spent], [64, '$46 left', 30]);
+      eq('  its empty weeks are not missing', r('gas').blanks, []);
+      eq('by week: this week, and so far against every week up to it', [says(r('food')), r('food').soFar, r('food').due, r('food').blanks], ['$8 over', 108, 150, [1]]);
+      eq('one time: against the whole amount, over the whole term', [r('tfsa').paid, r('tfsa').est, says(r('tfsa'))], [200, 500, '$300 left']);
+      eq('a $0 line is never missing', r('free').blanks, []);
+      eq('together: rent paid up front is not overspending; one-time and deleted categories apart', [s.all, s.once, s.ever], [{ soFar: 1072, due: 1160, gaps: 1, open: true }, 200, 1272]);
+      eq('  the week is weekly costs only, the month monthly ones', [s.week.parts[2], s.week.est, s.month.parts[0], s.month.est], [{ spent: 58, blank: 0 }, 50, { spent: 964, blank: 0 }, 1010]);
+      spend([e('rent', 0, 900), e('gas', 0, 64)], 8, '2031-03-02');
+      eq('a finished month with nothing in it is missing; one partly spent is under', [r('rent').at, r('rent').blanks, far(r('rent')), says({ ...r('gas'), paid: 64, open: false })], [2, [1], 'February isn’t filled in', '$46 under']);
+      spend([e('rent', 0, 900), e('rent', 5, 900), e('gas', 0, 150), e('gas', 5, 110)], 10, '2031-03-14');
+      eq('so far by month: this month still has time', [r('rent').soFar, r('rent').due, far(r('rent')), far({ ...r('gas'), soFar: 340 })], [1800, 2700, '$900 left', '$10 over so far']);
+
+      // week 13 is March 26 to April 1: in two months
+      eq('a week in two months, and one that isn’t', [12, 11].map(n => call('pnWeekMonths', weeks[n], months)), [[2, 3], [2]]);
+      spend([e('rent', 9, 900), e('rent', 12, 900, '2031-04-01')], 12, '2031-04-10');
+      eq('April’s rent paid on April 1 counts for April', [r('rent').at, r('rent').parts, says(r('rent'))], [3, [null, null, 900, 900], 'On estimate']);
+      spend([e('gas', 9, 60), e('gas', 12, 30, '2031-03-01')], 12, '2031-04-10');
+      eq('  gas bought on March 28 counts for March', [r('gas').at, r('gas').parts[2], says(r('gas'))], [2, 90, '$20 under']);
+      spend([e('rent', 9, 900), e('gas', 9, 60)], 12, '2031-03-28');
+      eq('  with nothing typed it suggests April where March is paid, else March', [r('rent').at, r('gas').at], [3, 2]);
+      spend([e('gas', 9, 60)], 12, '2031-04-01');
+      eq('  and April once April has begun', r('gas').at, 3);
+      spend([e('gas', 9, 60)], 12, '2031-04-01', { gas: 2 });
+      eq('  or the one you picked', r('gas').at, 2);
+      spend([e('rent', 12, 900)], 12, '2031-04-10');
+      eq('  an entry from before there was a choice counts where most of its week is', r('rent').at, 2);
+      const moved = { ...T, start: '2031-01-03' };
+      eq('  the choice still holds after the term moves two days', call('pnMonthOf', { month: '2031-04-01' }, call('pnWeeks', moved)[12], call('pnMonths', moved)), 3);
+      eq('  and a month its week doesn’t touch is ignored', call('pnMonthOf', { month: '2031-01-01' }, weeks[12], months), 2);
+
+      // the setting changes: another comparison, the same amounts
+      const typed = [e('gas', 0, 34), e('gas', 2, 30), e('gas', 12, 20, '2031-04-01')];
+      const as = every => { list = [{ ...lines[1], every }]; spend(typed, 2, '2031-01-20'); return [r('gas').spent, r('gas').paid, r('gas').ever]; };
+      eq('changed from month to week to one time: what was typed stays', [as('month'), as('week'), as('once')], [[30, 64, 84], [30, 30, 84], [30, 84, 84]]);
+
+      const say = (soFar, due, blanks = [], m = null) => call('pnSoFarText', { soFar, due, blanks }, m);
+      eq('a gap never reads as money saved, but over is said', [say(50, 60, [1]), say(100, 60, [1, 2]), say(0, 60, [0, 1, 2, 3])], ['Week 2 isn’t filled in', '$40 over so far. Weeks 2 and 3 aren’t filled in', '4 weeks aren’t filled in']);
+      eq('  months by name', say(0, 60, [0, 1], months), 'January and February aren’t filled in');
+      eq('  nothing missing: under, on and over', [say(50, 60), say(60.4, 60), say(68, 60)], ['$10 under so far', 'On estimate', '$8 over so far']);
+      eq('no lines: no NaN', call('pnSpending', [], T, [], 0).all, { soFar: 0, due: 0, gaps: 0, open: false });
       const ids = [call('pnSpendId', 'a', '2031-01-01'), call('pnSpendId', 'x'.repeat(64), '2031-01-01'), call('pnSpendId', 'x'.repeat(63) + 'y', '2031-01-01')];
       ok('one id per category and week, short enough for the cloud', ids[0] === 'sp-a-2031-01-01' && ids.every(i => i.length <= 64) && ids[1] !== ids[2], ids);
       const clean = it => Object.keys(g(`cleanPlanning({ items: { s1: ${JSON.stringify({ id: 's1', term: '2031-winter', type: 'spend', name: 'Gas', line: 'gas', when: '2031-01-01', amount: 5, order: 0, ...it })} } }).items`)).length;
       eq('loading keeps good entries, $0 too, and drops broken ones', [clean({}), clean({ amount: 0 }), clean({ amount: '5' }), clean({ amount: -1 }), clean({ when: 'soon' }), clean({ line: null })], [1, 1, 0, 0, 0, 0]);
+      eq('  a broken month is dropped, its amount kept', [clean({ month: 5 }), g(`'month' in cleanPlanning({ items: { s1: { id: 's1', term: '2031-winter', type: 'spend', name: 'Gas', line: 'gas', when: '2031-01-01', month: 5, amount: 5 } } }).items.s1`)], [1, false]);
 
       // on the page: an 8-week term, today (Wed 17 Jun) in week 4
       g(`planning.items = {}; pnGo({ year: 2026, season: 'spring', tab: 'budget' }); pnSetTerm('start', '2026-05-27'); pnSetTerm('end', '2026-07-21'); showTab('planning'); renderPlanning()`);
       ok('no categories yet: the plan, with a way to start', !$('pnBody').querySelector('.pn-view') && /No budget lines yet/.test($('pnBody').textContent));
       g(`pnAdd('budget', { name: 'Gas', amount: 30, every: 'week' }); pnAdd('budget', { name: 'Books', amount: 200, every: 'once' }); renderPlanning()`);
       const body = $('pnBody'), q = x => body.querySelector(x), rows = () => [...body.querySelectorAll('.pn-srow:not(.pn-shead)')];
-      const box = n => rows()[n].querySelector('input'), week = n => rows()[n].querySelector('.pn-sweek').textContent, far = n => rows()[n].querySelector('.pn-sfar').textContent;
+      const box = n => rows()[n].querySelector('input'), week = n => rows()[n].querySelector('.pn-splan').textContent, soFar = n => rows()[n].querySelector('.pn-sfar').textContent;
       const type = (b, v) => { b.value = v; b.dispatchEvent(new w.Event('input', { bubbles: true })); };
       const spends = () => Object.values(g('planning').items).filter(i => i.type === 'spend');
       const title = () => q('.pn-wtitle').textContent;
       eq('opens on this week', [title(), !!q('.pn-now')], ['Week 4Jun 17 – 23', false]);
-      eq('nothing filled in yet: says so', [box(0).value, week(0), far(0)], ['', 'Not filled in', '$0 of $120Weeks 1 to 4'.replace('Weeks 1 to 4', '4 weeks aren’t filled in')]);
+      eq('nothing filled in yet: says so', [box(0).value, week(0), soFar(0)], ['', 'Not filled in', '$0 of $120Weeks 1 to 4'.replace('Weeks 1 to 4', '4 weeks aren’t filled in')]);
       let b = box(0);
       b.focus(); type(b, '385'); b.setSelectionRange(1, 1); type(b, '38'); b.setSelectionRange(1, 1);
       ok('typing keeps the box and the cursor', b.isConnected && b === w.document.activeElement && b.selectionStart === 1);
-      eq('  the words follow', [week(0), far(0)], ['$8 over', '$38 of $1203 weeks'.replace('3 weeks', 'Weeks 1, 2 and 3 aren’t filled in')]);
+      eq('  the words follow', [week(0), soFar(0)], ['$8 over', '$38 of $1203 weeks'.replace('3 weeks', 'Weeks 1, 2 and 3 aren’t filled in')]);
       eq('  one entry, for this category and week', spends().map(x => [x.type, x.term, x.name, x.when, x.amount]), [['spend', '2026-spring', 'Gas', '2026-06-17', 38]]);
       eq('  a number keypad', b.inputMode, 'decimal');
       b.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       ok('Enter goes to the next box', w.document.activeElement === box(1));
       type(box(1), '120'); box(1).blur();
-      eq('a one-time cost: against the whole amount', far(1), '$120 of $200$80 left');
-      ok('  and not in the week’s total', /^\$38/.test(q('.pn-stat b').textContent) && /plus \$120 one-time/.test(q('.pn-stat small').textContent), q('.pn-stat').textContent);
+      eq('a one-time cost: against the whole amount', week(1), '$80 left$120 of $200 in all');
+      ok('  and not in the week’s total', /^\$38/.test(q('.pn-stat b').textContent) && /plus \$120 one-time/.test(q('.pn-sum').textContent), q('.pn-stat').textContent);
       type(box(0), '0'); eq('0 is $0 spent', [week(0), spends().length], ['$30 under', 2]);
       type(box(0), ''); eq('empty takes the entry away', [week(0), spends().length], ['Not filled in', 1]);
       type(box(0), 'abc'); eq('letters are not an amount', spends().length, 1);
@@ -441,6 +476,30 @@ const names = () => [...pie().querySelectorAll('.pn-label')].map(x => [...x.quer
       g(`pnSetTerm('start', '2026-04-01'); pnSetTerm('end', '2026-06-10'); pnGo({ season: 'spring' })`);
       ok('after the term: the last week, and says it ended', /^Week 10/.test(title()) && /The term ended Jun 10/.test(body.textContent), title());
       eq('a category added mid-term has earlier weeks to fill in, not money saved', g(`(() => { pnAdd('budget', { name: 'New', amount: 10, every: 'week' }); renderPlanning(); return [...document.querySelectorAll('.pn-srow')].find(x => /New/.test(x.textContent)).querySelector('.pn-sfar span').textContent; })()`), '10 weeks aren’t filled in');
+
+      // by month on the page: April 1 to June 10 is two months, and week 5 (Apr 29 – May 5) is in both
+      const setBy = every => g(`(() => { const l = pnList('budget').find(x => x.name === 'New'); pnSet(l.id, 'every', '${every}'); pnSet(l.id, 'amount', 100); pnWeek = 4; renderPlanning(); })()`);
+      const mine = () => rows().findIndex(x => /New/.test(x.textContent)), entry = () => spends().filter(x => x.name === 'New').map(x => [x.amount, x.month]);
+      setBy('week');
+      ok('by week: no month to choose', !rows()[mine()].querySelector('.pn-counts'));
+      setBy('month');
+      const choice = () => [...rows()[mine()].querySelectorAll('.pn-counts button')], on = () => choice().filter(x => x.getAttribute('aria-pressed') === 'true').map(x => x.textContent);
+      eq('by month, in a week that touches two: a choice', [choice().map(x => x.textContent), on()], [['April', 'May 1 – Jun 10'], ['April']]);
+      type(box(mine()), '100');
+      eq('  typing saves the month with the amount', [entry(), week(mine())], [[[100, '2026-04-01']], 'On estimate$100 of $100 in April']);
+      const kept0 = box(mine());
+      choice()[1].click();
+      eq('  choosing the other one moves it there', [entry(), on(), week(mine())], [[[100, '2026-05-01']], ['May 1 – Jun 10'], 'On estimate$100 of $100, May 1 – Jun 10']);
+      ok('  without redrawing the box', kept0.isConnected && kept0.value === '100');
+      type(kept0, '60');
+      eq('  typing again keeps the choice', entry(), [[60, '2026-05-01']]);
+      type(kept0, ''); type(kept0, '100');
+      eq('  so does emptying the box and filling it in again', entry(), [[100, '2026-05-01']]);
+      setBy('once');
+      eq('changed to one time: compared with the whole amount at once, the amount kept', [week(mine()), box(mine()).value], ['On estimate$100 of $100 in all', '100']);
+      setBy('week');
+      eq('  and by week', [week(mine()), entry()], ['On estimate', [[100, '2026-05-01']]]);
+      g('pnWeek = null; renderPlanning()');
 
       // arrives while a box is open: shown once it is left
       b = box(0); b.focus();
