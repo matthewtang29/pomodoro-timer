@@ -16,10 +16,10 @@ function applyTheme() {
   else delete root.dataset.theme;
   // clear any accent color left over from the old color picker
   ['--accent', '--focus', '--accent-text'].forEach(p => root.style.removeProperty(p));
-  // title bar color: the page's own background in the installed desktop app and the small hotkey
+  // title bar color: the lit wall in the installed desktop app and the plain wall in the small hotkey
   // windows, so the bar blends in; the sidebar's shade everywhere else (phones, browser tabs)
   const meta = document.querySelector('meta[name="theme-color"]');
-  const shade = DESKTOP_APP.matches || root.matches('.popup, .popup-timer') ? '--bg' : '--side';
+  const shade = root.matches('.popup, .popup-timer') ? '--bg' : DESKTOP_APP.matches ? '--lit' : '--side';
   if (meta) meta.content = getComputedStyle(root).getPropertyValue(shade).trim() || '#dfe0df';
   paintThemeMenu();
 }

@@ -19,6 +19,7 @@
   --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   --bg: #d3d5d4;         /* the wall, where no light falls */
+  --lit: #fcfbfc;        /* the wall in full light: the installed app's title bar */
   --window: url(art/window-day.webp);   /* daylight from a window across it */
   --side: #dfe0df;       /* browser bar on phones; the sidebar and phone bar when glass is off */
   --solid: #eceded;      /* an opaque pane: pop-ups without blur, blocks in the day plan */
@@ -75,7 +76,7 @@
 /* ---------- dark: the same wall at night, lit from the street ---------- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #1a1c1d; --window: url(art/window-night.webp); --side: #242728; --solid: #2a2d2e;
+    --bg: #1a1c1d; --lit: #313538; --window: url(art/window-night.webp); --side: #242728; --solid: #2a2d2e;
     --pane: rgba(255,255,255,.04); --edge: rgba(255,255,255,.28); --bevel: rgba(255,255,255,.03); --cut: rgba(0,0,0,.5); --cast: rgba(0,0,0,.5);
     --surface: rgba(255,255,255,.07); --field: rgba(255,255,255,.07); --hover: rgba(255,255,255,.09); --seg-on: rgba(255,255,255,.14);
     --line: rgba(255,255,255,.14); --line-2: rgba(255,255,255,.1); --border: rgba(255,255,255,.28); --track: rgba(255,255,255,.14);
@@ -96,7 +97,7 @@
   }
 }
 :root[data-theme="dark"] {
-    --bg: #1a1c1d; --window: url(art/window-night.webp); --side: #242728; --solid: #2a2d2e;
+    --bg: #1a1c1d; --lit: #313538; --window: url(art/window-night.webp); --side: #242728; --solid: #2a2d2e;
     --pane: rgba(255,255,255,.04); --edge: rgba(255,255,255,.28); --bevel: rgba(255,255,255,.03); --cut: rgba(0,0,0,.5); --cast: rgba(0,0,0,.5);
     --surface: rgba(255,255,255,.07); --field: rgba(255,255,255,.07); --hover: rgba(255,255,255,.09); --seg-on: rgba(255,255,255,.14);
     --line: rgba(255,255,255,.14); --line-2: rgba(255,255,255,.1); --border: rgba(255,255,255,.28); --track: rgba(255,255,255,.14);
@@ -1716,13 +1717,17 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (display-mode: window-controls-overlay) {
   :root { --tb-x: env(titlebar-area-x, 0px); --tb-h: env(titlebar-area-height, 33px); }
   html { scroll-padding-top: var(--tb-h); }
+  /* the browser paints the strip behind its window buttons in one flat colour (--lit, set in theme.js),
+     so the light fills that corner and the window frame's shadow fades out before it gets there */
+  :root { --corner: radial-gradient(560px 210px at 100% 0, var(--lit) 58%, transparent) no-repeat; }
+  .shade { background: var(--corner), var(--window) 50% 0 / cover no-repeat; }
   .title-drag {
     display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--tb-h); z-index: 1001;
-    background: var(--bg) var(--window) 50% 0 / cover no-repeat fixed; -webkit-app-region: drag; app-region: drag;   /* solid, but the same picture as the wall, so it doesn't show */
+    background: var(--corner) fixed, var(--window) 50% 0 / cover no-repeat fixed var(--lit); -webkit-app-region: drag; app-region: drag;   /* solid, but the same picture as the wall, so it doesn't show */
   }
   dialog { -webkit-app-region: no-drag; app-region: no-drag; }
   .content { padding-top: calc(var(--tb-h) + 20px); }
-  .theme-menu { padding-top: calc(var(--tb-h) + 20px); }
+  .theme-menu { padding-top: calc(var(--tb-h) + 20px); background: var(--corner), var(--window) 50% 0 / cover no-repeat var(--bg); }
   .qa-dialog { margin-top: max(14vh, calc(var(--tb-h) + 8px)); }
 }
 @media (display-mode: window-controls-overlay) and (min-width: 721px) {
